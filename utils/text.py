@@ -5,6 +5,8 @@ import zlib
 
 import numpy as np
 
+from utils import hosted
+
 STOP = set("""a about above after again against all almost along already also although always am among an and another any
 anybody anyone anything are aren't around as at away back be became because become been before being below best better
 between both but by call called came can can't cannot come comes could couldn't course did didn't different do does
@@ -102,12 +104,12 @@ def embed(texts):
         if _embedder is None and not _embedder_failed:
             try:
                 from fastembed import TextEmbedding
-                _embedder = TextEmbedding("BAAI/bge-small-en-v1.5")
+                _embedder = TextEmbedding("BAAI/bge-small-en-v1.5", threads=1 if hosted.on() else None)
             except Exception as exc:  # offline on first run, usually
                 _embedder_failed = True
                 print(f"Semantic model unavailable, matching on words instead: {exc}")
         if _embedder is not None:
-            vectors = np.array(list(_embedder.embed(texts, batch_size=32)), np.float32)
+            vectors = np.array(list(_embedder.embed(texts, batch_size=8 if hosted.on() else 32)), np.float32)
             semantic = True
         else:
             vectors = _hashed(texts)

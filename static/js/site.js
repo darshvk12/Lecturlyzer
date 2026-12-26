@@ -5,10 +5,11 @@ import { study } from './study.js';
 import { TINTS } from './world.js';
 
 const $ = (q, from = document) => from.querySelector(q), $$ = (q, from = document) => [...from.querySelectorAll(q)];
+const sample = () => fetch('/static/sample/demo.json').then(r => { if (!r.ok) throw new Error('The sample lecture didn’t load. Reload the page to try again.'); return r.json(); });
 fillIcons();
 $('#site-menu').addEventListener('click', e => e.currentTarget.setAttribute('aria-expanded', $('#site-nav').classList.toggle('open')));
 sampleCovers();
-if ($('#demo')) api('/demo').then(lecture => study($('#demo'), lecture, { demo: true })).catch(error => { $('#demo').textContent = error.message; });
+if ($('#demo')) sample().then(lecture => study($('#demo'), lecture, { demo: true })).catch(error => { $('#demo').textContent = error.message; });
 else if (document.body.classList.contains('home')) home();
 else scenery();
 
@@ -81,7 +82,7 @@ async function home() {
 
   sampleSound().then(sound => { view.sound = sound; view.draw(); }).catch(error => console.warn(error));
   let lecture;
-  try { lecture = await api('/demo'); } catch (error) { toast(error.message); return; }
+  try { lecture = await sample(); } catch (error) { toast(error.message); return; }
   view.tell(lecture);
   const clear = () => { const b = $('.hero h1').getBoundingClientRect(), wide = innerWidth > 860; view.keepout = [0, b.top + scrollY - 20, wide ? b.left + 640 + b.width * .02 : innerWidth, innerHeight]; };
   clear();

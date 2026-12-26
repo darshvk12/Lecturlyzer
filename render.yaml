@@ -1,0 +1,35 @@
+# The API, on Render's free plan. In Render: New > Blueprint, choose this repository, then paste the two secrets.
+services:
+  - type: web
+    name: lecturyzer-api
+    runtime: python
+    plan: free
+    region: singapore
+    branch: main
+    healthCheckPath: /health
+    buildCommand: >-
+      pip install -r requirements-hosted.txt &&
+      python -c "from utils import text; assert text.embed(['ready'])[1]"
+    startCommand: python app.py
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.8
+      - key: HOSTED
+        value: "1"
+      - key: HTTPS
+        value: "1"
+      - key: HOST
+        value: 0.0.0.0
+      - key: TZ
+        value: Asia/Kolkata
+      # The search model is downloaded here while building, so waking up doesn't download it again.
+      - key: FASTEMBED_CACHE_PATH
+        value: .models
+      - key: SITE_URL
+        value: https://lecturyzer.vercel.app
+      - key: SECRET_KEY
+        generateValue: true
+      - key: DATABASE_URL   # from Neon
+        sync: false
+      - key: ASR_API_KEY    # from Groq
+        sync: false

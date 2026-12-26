@@ -3,6 +3,7 @@ import mimetypes
 import os
 import re
 import secrets
+import threading
 from datetime import timedelta
 
 from dotenv import load_dotenv
@@ -13,12 +14,12 @@ from flask import Flask, abort, g, jsonify, render_template, request, session
 from werkzeug.exceptions import HTTPException
 
 from routes import account, lectures, pages
+from utils import hosted, text
 from utils.pipeline import Worker
 from utils.store import Store
 
-MAX_MB = 500
 LOCAL_HOSTS = {"localhost", "127.0.0.1", "[::1]"}
-OPEN_API = {"/api/account/signup", "/api/account/login", "/api/account/recover", "/api/demo", "/api/demo/ask", "/api/demo/resources"}
+OPEN_API = {"/api/account/signup", "/api/account/login", "/api/account/recover", "/api/awake", "/api/demo", "/api/demo/ask", "/api/demo/resources"}
 
 for ext, kind in {"m4a": "audio/mp4", "mp3": "audio/mpeg", "wav": "audio/wav", "flac": "audio/flac", "ogg": "audio/ogg",
                   "js": "text/javascript", "woff2": "font/woff2", "spec": "application/octet-stream"}.items():
@@ -42,14 +43,17 @@ def secret_key(data_dir):
 def create_app(data_dir=None, start_worker=True):
     app = Flask(__name__)
     data_dir = data_dir or os.getenv("DATA_DIR") or os.path.join(app.root_path, "data")
-    store = Store(data_dir)
+    max_mb = hosted.limits()["mb"]
+    store = Store(data_dir, os.getenv("DATABASE_URL"))
     worker = Worker(store)
-    app.config.update(MAX_CONTENT_LENGTH=MAX_MB * 1024 * 1024, SECRET_KEY=secret_key(data_dir), SESSION_COOKIE_SAMESITE="Lax",
+    app.config.update(MAX_CONTENT_LENGTH=max_mb * 1024 * 1024, SECRET_KEY=secret_key(data_dir), SESSION_COOKIE_SAMESITE="Lax",
                       SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SECURE=os.getenv("HTTPS") == "1",
                       PERMANENT_SESSION_LIFETIME=timedelta(days=30))
     app.extensions["lecturyzer"] = {"store": store, "worker": worker}
     if start_worker:
         worker.start()
+        if hosted.on():  # load the search model while the first visitor is still reading
+            threading.Thread(target=text.embed, args=(["ready"],), daemon=True).start()
 
     @app.before_request
     def protect():
@@ -61,7 +65,8 @@ def create_app(data_dir=None, start_worker=True):
             abort(403, "Open Lecturyzer at localhost.")
         # Other websites must not be able to act through a signed-in browser.
         origin = request.headers.get("Origin")
-        if request.method not in ("GET", "HEAD") and origin and origin.split("://")[-1] != request.host:
+        if request.method not in ("GET", "HEAD") and origin and origin.split("://")[-1] != request.host \
+                and origin not in hosted.site_addresses():
             abort(403, "Requests from other sites are not allowed.")
         if session.get("user"):
             user = store.user(session["user"])
@@ -71,6 +76,10 @@ def create_app(data_dir=None, start_worker=True):
                 session.clear()
         if request.path.startswith("/api/") and not g.user and request.path not in OPEN_API:
             abort(401, "Log in to continue.")
+
+    @app.context_processor
+    def about_this_copy():
+        return {"hosted": hosted.on()}
 
     @app.after_request
     def headers(response):
@@ -87,7 +96,7 @@ def create_app(data_dir=None, start_worker=True):
     def http_error(exc):
         standard = not exc.description or exc.description == type(exc).description
         messages = {404: "That lecture doesn't exist. It may have been deleted.",
-                    413: f"This file is over {MAX_MB} MB. Export it as MP3 and try again."}
+                    413: f"This file is over {max_mb} MB. Export it as MP3 and try again."}
         if request.path.startswith("/api/"):
             return jsonify(error=messages.get(exc.code, exc.description) if standard else exc.description), exc.code
         return render_template("site/error.html", code=exc.code, message=None if standard else exc.description), exc.code
@@ -110,4 +119,4 @@ if __name__ == "__main__":
     print(f"Lecturyzer is running at http://{'localhost' if host == '127.0.0.1' else host}:{port}")
     if host not in ("127.0.0.1", "localhost", "::1"):
         print("Note: anyone who can reach this address can create an account. Put it behind HTTPS and set HTTPS=1.")
-    serve(create_app(), host=host, port=port, threads=8, max_request_body_size=(MAX_MB + 1) * 1024 * 1024)
+    serve(create_app(), host=host, port=port, threads=8, max_request_body_size=(hosted.limits()["mb"] + 1) * 1024 * 1024)

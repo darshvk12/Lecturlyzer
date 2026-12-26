@@ -1,0 +1,24 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": null,
+  "installCommand": "python3 -m pip install --break-system-packages --target .site-packages 'flask>=3.1,<4'",
+  "buildCommand": "PYTHONPATH=.site-packages python3 build_site.py public",
+  "outputDirectory": "public",
+  "cleanUrls": true,
+  "trailingSlash": false,
+  "redirects": [{ "source": "/lecture/:id", "destination": "/app/lecture/:id", "permanent": false }],
+  "rewrites": [
+    { "source": "/api/:path*", "destination": "https://lecturyzer-api.onrender.com/api/:path*" },
+    { "source": "/app/:path*", "destination": "/app" }
+  ],
+  "headers": [
+    {
+      "source": "/(.*)",
+      "headers": [
+        { "key": "X-Content-Type-Options", "value": "nosniff" },
+        { "key": "Referrer-Policy", "value": "same-origin" },
+        { "key": "Content-Security-Policy", "value": "default-src 'self'; img-src 'self' data: https://i.ytimg.com; style-src 'self' 'unsafe-inline'; media-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'" }
+      ]
+    }
+  ]
+}

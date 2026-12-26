@@ -41,6 +41,12 @@ def health():
     return {"status": "ok"}
 
 
+@bp.get("/api/awake")
+def awake():
+    """The website calls this when it opens, so a sleeping server is up by the time someone needs it."""
+    return {"awake": True}
+
+
 @bp.get("/robots.txt")
 def robots():
     return Response("User-agent: *\nDisallow: /app\nDisallow: /api\n", mimetype="text/plain")

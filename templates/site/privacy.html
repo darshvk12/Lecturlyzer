@@ -2,13 +2,18 @@
 {% block title %}Privacy | Lecturyzer{% endblock %}
 {% block look %}hour=1;tilt=.45;dist=19;offX=.32;offY=.25{% endblock %}
 {% block main %}
-<header class="vista"><h1>Privacy</h1><p class="lede">Lecturyzer keeps your recordings on the machine it runs on. This page covers what’s stored and the few cases where something can leave.</p></header>
+<header class="vista"><h1>Privacy</h1><p class="lede">{% if hosted %}This is a small public copy of Lecturyzer, made to show the project. Don’t upload anything confidential.{% else %}Lecturyzer keeps your recordings on the machine it runs on. This page covers what’s stored and the few cases where something can leave.{% endif %}</p></header>
 <div class="sheet"><div class="wrap prose">
 <h2>What’s stored</h2><p>Your name, email, and scrambled (hashed) versions of your password and recovery code. Your recordings, transcripts, notes, courses, exam dates and flashcard history. Nothing else is collected. There are no analytics, trackers or adverts.</p>
-<h2>Who can see it</h2><p>Other accounts can’t see your lectures. Whoever runs the server can reach the files on it. If that’s you, nobody else is involved. If someone else hosts it, you’re trusting them as you would any host.</p>
+<h2>Who can see it</h2><p>Other accounts can’t see your lectures. {% if hosted %}The person who runs this copy can reach what’s stored, and so can the companies it’s stored with.{% else %}Whoever runs the server can reach the files on it. If that’s you, nobody else is involved. If someone else hosts it, you’re trusting them as you would any host.{% endif %}</p>
 <h2>Cookies</h2><p>One cookie, which keeps you logged in for up to 30 days. It’s only set when you log in.</p>
-<h2>What can leave the machine</h2>
-<ul><li><b>Speech and search models</b> are downloaded once from Hugging Face or the model’s publisher. Nothing about you or your recordings is sent.</li>
+{% if hosted %}<h2>Companies involved</h2>
+<ul><li><b>Groq</b> receives the audio of each lecture to transcribe it.</li>
+<li><b>Neon</b> stores your account, recordings and notes in a database.</li>
+<li><b>Render</b> runs the server, and <b>Vercel</b> delivers the website.</li></ul>
+<h2>Other cases</h2>
+<ul>{% else %}<h2>What can leave the machine</h2>
+<ul><li><b>Speech and search models</b> are downloaded once from Hugging Face or the model’s publisher. Nothing about you or your recordings is sent.</li>{% endif %}
 <li><b>A language model</b> is off unless the person running Lecturyzer connects one. When it’s on, parts of your transcript and your questions go to that service.</li>
 <li><b>YouTube suggestions</b> are off unless a key is added. When they’re on, key terms from a lecture are sent to YouTube as search words, and thumbnails load from its servers.</li>
 <li><b>Links to other sites</b> under Further reading only contact them if you follow one.</li></ul>

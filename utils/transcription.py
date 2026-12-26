@@ -1,4 +1,5 @@
-"""Audio decoding and speech recognition, entirely on this machine (ONNX Runtime, no FFmpeg install)."""
+"""Audio decoding and speech recognition. Both run on this machine unless a hosted speech service is set up."""
+import io
 import os
 import threading
 
@@ -7,8 +8,9 @@ os.environ.setdefault("HF_HUB_DISABLE_SYMLINKS_WARNING", "1")
 import av
 import numpy as np
 
+from utils import hosted, remote_speech
+
 RATE = 16000
-MAX_HOURS = 6
 WINDOW = 120.0        # seconds of audio searched for speech at a time
 CHUNK_MIN, CHUNK_MAX = 12.0, 26.0
 PEAK_COUNT = 900
@@ -25,7 +27,8 @@ class AudioError(Exception):
 
 def decode(path):
     """Decode any audio (or the audio track of a video) to 16 kHz mono int16."""
-    parts, total = [], 0
+    # One growing buffer, not a list to join: joining would need twice the memory for a moment.
+    sound, total, minutes = bytearray(), 0, hosted.limits()["minutes"]
     try:
         with av.open(path) as container:
             if not container.streams.audio:
@@ -40,25 +43,26 @@ def decode(path):
                 except av.error.InvalidDataError:
                     continue  # one damaged packet should not lose the lecture
                 for out in resampler.resample(frame):
-                    parts.append(out.to_ndarray()[0])
-                    total += len(parts[-1])
-                if total > MAX_HOURS * 3600 * RATE:
-                    raise AudioError(f"This recording is longer than {MAX_HOURS} hours. Split it and add the parts.")
+                    sound += out.to_ndarray()[0].tobytes()
+                    total = len(sound) // 2
+                if total > minutes * 60 * RATE:
+                    longest = f"{minutes // 60} hours" if minutes > 60 else f"{minutes} minutes"
+                    raise AudioError(f"This recording is longer than {longest}. Split it and add the parts.")
             for out in resampler.resample(None):
-                parts.append(out.to_ndarray()[0])
+                sound += out.to_ndarray()[0].tobytes()
     except (av.error.FFmpegError, OSError) as exc:
-        if not parts:
+        if not sound:
             raise AudioError("This file can't be read as audio. It may be damaged or incomplete.") from exc
     if total < RATE:
         raise AudioError("This recording is shorter than a second. Choose a longer one.")
-    return np.concatenate(parts)
+    return np.frombuffer(sound, np.int16)
 
 
-def make_playable(samples, path):
-    """Write an MP3 the browser can seek in."""
+def make_playable(samples, path, bit_rate=64000):
+    """Write an MP3 the browser can seek in. path can also be an open file."""
     with av.open(path, "w", format="mp3") as out:
         stream = out.add_stream("libmp3lame", rate=RATE, layout="mono")
-        stream.bit_rate = 64000
+        stream.bit_rate = bit_rate
         resampler = av.AudioResampler(stream.format or "s16p", "mono", RATE)
         for i in range(0, len(samples), RATE * 10):
             frame = av.AudioFrame.from_ndarray(samples[None, i:i + RATE * 10], format="s16", layout="mono")
@@ -66,6 +70,12 @@ def make_playable(samples, path):
             for resampled in resampler.resample(frame):
                 out.mux(stream.encode(resampled))
         out.mux(stream.encode(None))
+
+
+def _mp3(samples):
+    out = io.BytesIO()
+    make_playable(samples, out)
+    return out.getvalue()
 
 
 def peaks(samples):
@@ -98,12 +108,13 @@ def spectrogram(samples):
     bank = np.clip(np.minimum(up, down), 0, None).astype(np.float32)
     bank /= np.maximum(bank.sum(1, keepdims=True), 1e-6)
     window = np.hanning(size).astype(np.float32)
-    padded = np.pad(samples, (size // 2, size))
     count = max(1, len(samples) // hop)
     out = np.empty((count, SPEC_BANDS), np.float32)
     for a in range(0, count, 2000):
         starts = np.arange(a, min(a + 2000, count)) * hop
-        frames = padded[starts[:, None] + np.arange(size)].astype(np.float32) * window
+        first, last = starts[0] - size // 2, starts[-1] + size // 2
+        part = np.pad(samples[max(first, 0):last], (max(-first, 0), max(last - len(samples), 0)))
+        frames = part[(starts - starts[0])[:, None] + np.arange(size)].astype(np.float32) * window
         out[a:a + len(starts)] = np.log10(np.abs(np.fft.rfft(frames, axis=1)) ** 2 @ bank.T + 1)
     out += np.linspace(0, 0.9, SPEC_BANDS, dtype=np.float32)  # speech is quieter up high; lift it so consonants show
     floor, ceiling = np.percentile(out[::7], [35, 99.7])
@@ -119,6 +130,8 @@ def save_spectrogram(samples, path):
 
 def load_models():
     global _models
+    if remote_speech.enabled():
+        return None
     with _lock:
         if _models is None:
             import onnx_asr
@@ -178,6 +191,12 @@ def words_from_text(text, group):
 
 def transcribe(samples, skip=()):
     """Yield (index, fraction done, words) per chunk. words is None for an index in skip."""
+    if remote_speech.enabled():
+        try:
+            yield from remote_speech.transcribe(samples, skip, _mp3, words_from_text)
+        except remote_speech.SpeechServiceError as exc:
+            raise AudioError(str(exc)) from exc
+        return
     asr, vad, is_whisper = load_models()
     options = {"language": os.getenv("ASR_LANGUAGE") or None} if is_whisper else {}
     total, index, window = len(samples), 0, int(WINDOW * RATE)

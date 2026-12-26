@@ -1,0 +1,10 @@
+# For a small server that uses a hosted speech service and a Postgres database (see render.yaml).
+flask>=3.1,<4
+waitress>=3.0,<4
+python-dotenv>=1.0,<2
+requests>=2.32,<3
+numpy>=2.0,<3
+av>=14
+fastembed>=0.7,<1
+psycopg[binary]>=3.2,<4
+psycopg-pool>=3.2,<4

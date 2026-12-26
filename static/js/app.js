@@ -1,4 +1,4 @@
-import { h, api, upload, toast, duration, clock, plural, day, cap, icon, fillIcons } from './lib.js';
+import { HOSTED, h, api, upload, toast, duration, clock, plural, day, cap, icon, fillIcons } from './lib.js';
 import { study } from './study.js';
 import { cardDeck } from './cards.js';
 import { record } from './recorder.js';
@@ -7,6 +7,7 @@ import { Backdrop } from './flight.js';
 import { lectureCover, lectureSound, faded, sceneCover, sampleSound } from './covers.js';
 
 const root = document.getElementById('view');
+const MOST = HOSTED ? 25 : 500; // MB
 let me, leave = null, visit = 0;
 
 // One galaxy hangs behind the whole app. Every place looks at it from somewhere else.
@@ -42,7 +43,11 @@ async function route() {
   scene.surge(9);
   scrollTo(0, 0);
   try {
-    me ??= await api('/account');
+    if (!me) {
+      me = await api('/account');
+      document.getElementById('who').textContent = me.name;
+      document.querySelector('#account summary').textContent = me.name[0].toUpperCase();
+    }
     const cleanup = await view(match?.[1], current);
     if (current()) leave = cleanup || null; else cleanup?.();
   } catch (error) {
@@ -209,13 +214,13 @@ async function addPage(_, current) {
   const course = h('select', { id: 'l-course', name: 'course' }, h('option', { value: '' }, 'No course'), courses.map(c => h('option', { value: c.id, selected: c.id === wanted }, c.name)));
   const submit = h('button', { class: 'btn main' }, 'Add this lecture');
   function choose(next) {
-    if (next && next.size > 500 * 1024 * 1024) { toast('This file is over 500 MB. Export it as MP3 and try again.'); return; }
+    if (next && next.size > MOST * 1024 * 1024) { toast(`This file is over ${MOST} MB. Export it as MP3 and try again.`); return; }
     file = next || null;
     stop = null;
     submit.disabled = !file;
     if (file && !title.value) title.value = file.name.replace(/\.[^.]+$/, '').replace(/[_\s]+/g, ' ').slice(0, 120);
     zone.replaceChildren(...(file ? [h('p', { class: 'chosen' }, h('strong', {}, file.name), ` ${(file.size / 1048576).toFixed(1)} MB`), h('button', { class: 'btn line small', type: 'button', onclick: () => { title.value = ''; choose(null); } }, 'Choose something else')]
-      : [h('h2', {}, 'Drop a recording here'), h('p', {}, 'MP3, M4A, WAV, FLAC, OGG, AAC, or video such as MP4. Up to 500 MB and 6 hours.'),
+      : [h('h2', {}, 'Drop a recording here'), h('p', {}, `MP3, M4A, WAV, FLAC, OGG, AAC, or video such as MP4. Up to ${HOSTED ? '25 MB and 30 minutes' : '500 MB and 6 hours'}.`),
         h('div', { class: 'row' }, h('button', { class: 'btn main', type: 'button', onclick: () => picker.click() }, icon('upload'), 'Choose a file'), h('button', { class: 'btn line', type: 'button', onclick: async () => { stop = await record(zone, scene, choose); } }, icon('mic'), 'Record now'))]));
   }
   const form = h('form', { class: 'add slab', onsubmit: async e => {
@@ -303,7 +308,7 @@ function processing(lecture, remove, current) {
       first ??= { at: Date.now(), p: s.progress };
       const gained = s.progress - first.p, spent = (Date.now() - first.at) / 1000, left = gained > .03 && spent > 6 ? spent / gained * (1 - s.progress) : null;
       detail.textContent = left == null ? 'You can leave this page. It carries on in the background.' : `About ${left < 60 ? 'a minute' : duration(left)} left. You can leave this page.`;
-    } else detail.textContent = s.status === 'failed' ? s.error : s.status === 'preparing' && s.duration ? 'Loading the speech model. The first time, it downloads about 650 MB.' : '';
+    } else detail.textContent = s.status === 'failed' ? s.error : s.status === 'preparing' && s.duration && !HOSTED ? 'Loading the speech model. The first time, it downloads about 650 MB.' : '';
     if (s.status === 'failed') {
       actions.replaceChildren(h('button', { class: 'btn main small', onclick: async () => { try { await api(`/lectures/${lecture.id}/retry`, { method: 'POST' }); route(); } catch (error) { toast(error.message); } } }, 'Try again'), h('button', { class: 'btn danger small', onclick: remove }, 'Delete'));
       return;

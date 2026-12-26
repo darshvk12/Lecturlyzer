@@ -5,3 +5,6 @@ __pycache__/
 data/
 uploads/*
 !uploads/audio1.mp4
+public/
+.site-packages/
+.models/

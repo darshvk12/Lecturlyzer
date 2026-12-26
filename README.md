@@ -4,6 +4,8 @@ Turn a lecture recording into notes, flashcards, a quiz and answers, where every
 
 Speech recognition and analysis run on the machine that runs Lecturyzer. No API key, GPU or FFmpeg install is needed.
 
+To put a small public copy online for free, see [DEPLOY.md](DEPLOY.md).
+
 ## What's in it
 
 **The website**: home, features, how it works, who it's for, a live demo that needs no account, help, contact, about, privacy, terms, and pages to sign up, log in and recover an account.

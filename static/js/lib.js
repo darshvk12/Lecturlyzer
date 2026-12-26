@@ -47,11 +47,16 @@ export const plural = (n, one, many = one + 's') => `${n} ${n === 1 ? one : many
 export const day = (iso, options = { weekday: 'short', day: 'numeric', month: 'short' }) => new Date(`${iso}T12:00`).toLocaleDateString(undefined, options);
 export const cap = s => s ? s[0].toUpperCase() + s.slice(1) : s;
 
+export const HOSTED = 'hosted' in document.body.dataset; // a small free copy, whose server sleeps when unused
+if (HOSTED) fetch('/api/awake').catch(() => {});
+
 export async function api(path, { method = 'GET', body } = {}) {
   let response;
+  const slow = HOSTED && setTimeout(() => toast('Waking the server. This takes about a minute when nobody has used it for a while.', 60000), 5000);
   try {
     response = await fetch(`/api${path}`, { method, headers: body ? { 'Content-Type': 'application/json' } : {}, body: body && JSON.stringify(body) });
   } catch { throw new Error('Lecturyzer can’t be reached. Check your connection and try again.'); }
+  finally { if (slow) { clearTimeout(slow); if (waking) hush(); } }
   const data = response.status === 204 ? null : await response.json().catch(() => null);
   if (response.status === 401 && location.pathname.startsWith('/app')) location.href = `/login?next=${encodeURIComponent(location.pathname)}`;
   if (!response.ok) throw Object.assign(new Error(data?.error || 'The server returned an error.'), { status: response.status });
@@ -66,17 +71,19 @@ export function upload(file, fields, onProgress) {
     xhr.open('POST', '/api/lectures');
     xhr.responseType = 'json';
     xhr.upload.onprogress = e => e.lengthComputable && onProgress(e.loaded / e.total);
-    xhr.onload = () => xhr.status === 201 ? resolve(xhr.response) : reject(new Error(xhr.response?.error || 'The upload failed. Try again.'));
+    xhr.onload = () => xhr.status === 201 ? resolve(xhr.response) : reject(new Error(xhr.response?.error || (xhr.status === 413 ? 'This file is too big for this copy of Lecturyzer. Export it as MP3 and try again.' : 'The upload failed. Try again.')));
     xhr.onerror = () => reject(new Error('The upload was interrupted. Check your connection and try again.'));
     xhr.send(form);
   });
 }
 
-let timer;
-export function toast(message) {
+let timer, waking = false;
+const hush = () => { waking = false; document.getElementById('toast').classList.remove('show'); };
+export function toast(message, time = 5000) {
+  waking = time > 5000;
   const el = document.getElementById('toast');
   el.textContent = message;
   el.classList.add('show');
   clearTimeout(timer);
-  timer = setTimeout(() => el.classList.remove('show'), 5000);
+  timer = setTimeout(() => el.classList.remove('show'), time);
 }

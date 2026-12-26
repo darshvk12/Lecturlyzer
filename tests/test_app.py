@@ -26,14 +26,30 @@ Rubisco is slow, so plants make a great deal of rubisco. Next we compare desert 
 Stomata are the small pores that let carbon dioxide into the leaf. If stomata stay open, the plant loses water. Thank you and see you next week."""
 
 
+# Set TEST_DATABASE_URL to run everything against Postgres. Its tables are dropped, so only a local one is accepted.
+TEST_DATABASE = os.getenv("TEST_DATABASE_URL")
+
+
+def empty_database():
+    import psycopg
+    with psycopg.connect(TEST_DATABASE) as db:
+        assert db.info.host in ("localhost", "127.0.0.1")
+        db.execute("DROP SCHEMA public CASCADE")
+        db.execute("CREATE SCHEMA public")
+
+
 def words(source=LECTURE, gap=0.4):
     return [[w, round(i * gap, 2)] for i, w in enumerate(source.split())]
 
 
 @pytest.fixture(autouse=True)
 def isolated(monkeypatch):
-    for name in ("LLM_MODEL", "LLM_BASE_URL", "OPENAI_API_KEY", "YOUTUBE_API_KEY", "HOST", "SECRET_KEY", "HTTPS", "DATA_DIR"):
+    for name in ("LLM_MODEL", "LLM_BASE_URL", "OPENAI_API_KEY", "YOUTUBE_API_KEY", "HOST", "SECRET_KEY", "HTTPS", "DATA_DIR",
+                 "HOSTED", "SITE_URL", "DATABASE_URL", "ASR_API_KEY", "ASR_API_URL", "ASR_LANGUAGE"):
         monkeypatch.delenv(name, raising=False)
+    if TEST_DATABASE:
+        empty_database()
+        monkeypatch.setenv("DATABASE_URL", TEST_DATABASE)
     # Word matching instead of the downloaded model keeps these tests fast and offline.
     monkeypatch.setattr(text, "_embedder", None)
     monkeypatch.setattr(text, "_embedder_failed", True)
@@ -320,7 +336,7 @@ def test_signup_login_and_logout(client):
     assert "password" not in visitor.get("/api/account").text and "recovery" not in visitor.get("/api/account").text
     visitor.post("/api/account/logout")
     assert visitor.get("/api/account").status_code == 401
-    assert b"correct horse" not in open(client.store.path, "rb").read()
+    assert "correct horse" not in str(client.store.user_by_email("a@example.com"))
 
 
 def test_password_guessing_is_slowed_down(client):

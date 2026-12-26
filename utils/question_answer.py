@@ -65,10 +65,10 @@ def _fit(text, asked, defining=False):
     return (0.6 if defining else 0.2) if m and asked and set(content_stems(m["term"])) & set(asked) else 0.0
 
 
-def search(question, lecture_id, sentences):
+def search(question, lecture_id, sentences, path=None):
     asked = content_stems(question)
     defining = bool(re.match(r"\s*(what (is|are|does)|define|explain|meaning of)\b", question, re.I))
-    vectors, semantic = _vectors(lecture_id, sentences)
+    vectors, semantic = _vectors(lecture_id, sentences, path)
     query, _ = embed([question])
     similarity = vectors @ query[0]
     keywords, any_known = _keyword_scores(asked, sentences)
@@ -80,8 +80,8 @@ def search(question, lecture_id, sentences):
     return order, covered, similarity, semantic
 
 
-def answer_question(question, lecture_id, sentences, use_llm=True):
-    order, covered, similarity, semantic_match = search(question, lecture_id, sentences)
+def answer_question(question, lecture_id, sentences, use_llm=True, path=None):
+    order, covered, similarity, semantic_match = search(question, lecture_id, sentences, path)
     passages, used = [], set()
     for i in map(int, order[:8]):
         if i in used:

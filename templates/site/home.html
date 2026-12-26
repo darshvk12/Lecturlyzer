@@ -31,7 +31,7 @@
 </div></section>
 
 <section class="scene last" data-look="hour=1;tilt=.1;dist=13;offX=0;offY=.2;gas=.7"><div class="wrap">
-  <h2>Bring the lecture you understood least</h2><p>It’s free, and your recordings stay on the machine that runs Lecturyzer.</p>
+  <h2>Bring the lecture you understood least</h2><p>{{ 'It’s free. This is a small demo copy, so keep to short recordings.' if hosted else 'It’s free, and your recordings stay on the machine that runs Lecturyzer.' }}</p>
   <div class="row"><a class="btn main" href="{{ '/app/add' if g.user else '/signup' }}">{{ 'Add a lecture' if g.user else 'Create your account' }}</a><a class="btn line" href="/demo">Explore the demo</a></div>
 </div></section>
 <div class="hud" id="hud" hidden><button class="playbtn" id="hud-play" aria-label="Pause"></button><span id="hud-time">0:00</span><a class="link" href="/demo">Open this lecture</a></div>

@@ -1,4 +1,8 @@
-"""SQLite storage. Lectures survive restarts, and so does half-finished work."""
+"""Storage. Lectures survive restarts, and so does half-finished work.
+
+SQLite by default. With DATABASE_URL set, a Postgres database holds everything instead, recordings included,
+for servers whose own disk is wiped when they sleep. The disk is then only a cache.
+"""
 import json
 import os
 import sqlite3
@@ -36,16 +40,38 @@ CREATE TABLE IF NOT EXISTS chunks (
 LATER = {"user_id": "TEXT", "course_id": "TEXT", "stale": "INTEGER NOT NULL DEFAULT 0", "position": "REAL NOT NULL DEFAULT 0",
          "opened": "REAL"}
 JSON_FIELDS = ("peaks", "notes", "cards")
+POSTGRES = """
+CREATE TABLE IF NOT EXISTS files (
+  lecture_id TEXT NOT NULL, kind TEXT NOT NULL, data BYTEA NOT NULL, PRIMARY KEY (lecture_id, kind)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS users_by_email ON users (lower(email));
+"""
 FIELDS = {"title", "filename", "status", "progress", "error", "duration", *LATER, *JSON_FIELDS}
 
 
+class PostgresConnection:
+    """Lets the rest of this file be written once, in SQLite's dialect."""
+
+    def __init__(self, connection):
+        self.connection = connection
+
+    def execute(self, sql, params=()):
+        if sql == "BEGIN IMMEDIATE":  # one writer at a time, until this transaction ends
+            sql = "SELECT pg_advisory_xact_lock(7301)"
+        return self.connection.execute(sql.replace("?", "%s"), params)
+
+
 class Store:
-    def __init__(self, data_dir):
+    def __init__(self, data_dir, database_url=None):
+        self.pool = None
         self.audio_dir = os.path.join(data_dir, "audio")
         self.cache_dir = os.path.join(data_dir, "cache")
         os.makedirs(self.audio_dir, exist_ok=True)
         os.makedirs(self.cache_dir, exist_ok=True)
         self.path = os.path.join(data_dir, "lecturyzer.db")
+        if database_url:
+            self._open_postgres(database_url)
+            return
         with self._db() as db:
             db.execute("PRAGMA journal_mode=WAL")
             db.executescript(SCHEMA)
@@ -55,8 +81,28 @@ class Store:
                     db.execute(f"ALTER TABLE lectures ADD COLUMN {name} {kind}")
             db.execute("CREATE INDEX IF NOT EXISTS lectures_by_user ON lectures (user_id, created)")
 
+    def _open_postgres(self, url):
+        from psycopg.rows import dict_row
+        from psycopg_pool import ConnectionPool
+        # Free databases sleep and drop idle connections, so each one is checked before use.
+        self.pool = ConnectionPool(url, min_size=0, max_size=6, max_idle=120, timeout=40, open=True,
+                                   check=ConnectionPool.check_connection,
+                                   kwargs={"row_factory": dict_row, "prepare_threshold": None})
+        with self._db() as db:
+            db.execute("BEGIN IMMEDIATE")
+            schema = SCHEMA.replace(" REAL", " DOUBLE PRECISION").replace(" COLLATE NOCASE", "") + POSTGRES
+            for statement in filter(str.strip, schema.split(";")):
+                db.execute(statement)
+            for name, kind in LATER.items():
+                db.execute(f"ALTER TABLE lectures ADD COLUMN IF NOT EXISTS {name} {kind.replace('REAL', 'DOUBLE PRECISION')}")
+            db.execute("CREATE INDEX IF NOT EXISTS lectures_by_user ON lectures (user_id, created)")
+
     @contextmanager
     def _db(self):
+        if self.pool:
+            with self.pool.connection() as connection:
+                yield PostgresConnection(connection)
+            return
         db = sqlite3.connect(self.path, timeout=15)
         db.row_factory = sqlite3.Row
         try:
@@ -81,6 +127,41 @@ class Store:
 
     def cache_path(self, lecture_id, kind):
         return os.path.join(self.cache_dir, f"{lecture_id}.{kind}")
+
+    def keep(self, lecture_id, kind, path):
+        """Save a file with the database when the disk can't be relied on. kind: audio, spec or npy."""
+        if self.pool and os.path.exists(path):
+            with open(path, "rb") as f:
+                data = f.read()
+            with self._db() as db:
+                db.execute("INSERT INTO files VALUES (?,?,?) ON CONFLICT (lecture_id, kind) DO UPDATE SET data=excluded.data",
+                           (lecture_id, kind, data))
+
+    def bring_back(self, lecture_id, kind, path):
+        """Whether the file is on disk, fetching it from the database first if it was lost."""
+        if self.pool and not os.path.exists(path):
+            with self._db() as db:
+                row = db.execute("SELECT data FROM files WHERE lecture_id=? AND kind=?", (lecture_id, kind)).fetchone()
+            if row:
+                part = f"{path}.{uuid.uuid4().hex}"
+                with open(part, "wb") as f:
+                    f.write(row["data"])
+                os.replace(part, path)
+        return os.path.exists(path)
+
+    def forget_file(self, lecture_id, kind):
+        if self.pool:
+            with self._db() as db:
+                db.execute("DELETE FROM files WHERE lecture_id=? AND kind=?", (lecture_id, kind))
+
+    def count_lectures(self, user_id=None):
+        with self._db() as db:
+            where, params = ("WHERE user_id=?", (user_id,)) if user_id else ("", ())
+            return db.execute(f"SELECT COUNT(*) AS n FROM lectures {where}", params).fetchone()["n"]
+
+    def count_users(self, since):
+        with self._db() as db:
+            return db.execute("SELECT COUNT(*) AS n FROM users WHERE created>=?", (since,)).fetchone()["n"]
 
     def create(self, lecture_id, title, filename, user_id=None, course_id=None):
         with self._db() as db:
@@ -117,6 +198,8 @@ class Store:
 
     def delete(self, lecture_id):
         with self._db() as db:
+            if self.pool:
+                db.execute("DELETE FROM files WHERE lecture_id=?", (lecture_id,))
             db.execute("DELETE FROM chunks WHERE lecture_id=?", (lecture_id,))
             db.execute("DELETE FROM bookmarks WHERE lecture_id=?", (lecture_id,))
             db.execute("DELETE FROM reviews WHERE lecture_id=?", (lecture_id,))
@@ -140,7 +223,7 @@ class Store:
 
     def add_chunk(self, lecture_id, idx, words):
         with self._db() as db:
-            db.execute("INSERT OR REPLACE INTO chunks VALUES (?,?,?)", (lecture_id, idx, json.dumps(words)))
+            db.execute("INSERT INTO chunks VALUES (?,?,?) ON CONFLICT (lecture_id, idx) DO UPDATE SET words=excluded.words", (lecture_id, idx, json.dumps(words)))
 
     def chunks(self, lecture_id, after=-1):
         with self._db() as db:
@@ -171,7 +254,7 @@ class Store:
         return self._user("id", user_id)
 
     def user_by_email(self, email):
-        return self._user("email", email)
+        return self._user("lower(email)", email.lower())
 
     def update_user(self, user_id, **values):
         assert values and set(values) <= {"email", "name", "password", "recovery", "prefs"}
@@ -189,7 +272,7 @@ class Store:
 
     def courses(self, user_id):
         with self._db() as db:
-            return [dict(r) for r in db.execute("SELECT * FROM courses WHERE user_id=? ORDER BY name COLLATE NOCASE", (user_id,))]
+            return [dict(r) for r in db.execute("SELECT * FROM courses WHERE user_id=? ORDER BY lower(name)", (user_id,))]
 
     def add_course(self, user_id, name):
         course_id = self.new_id()

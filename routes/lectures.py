@@ -10,7 +10,7 @@ from functools import lru_cache
 from flask import Blueprint, Response, abort, current_app, g, jsonify, request, send_file
 
 from routes.common import body, find_course, find_lecture, store, text, worker
-from utils import transcription
+from utils import hosted, transcription
 from utils.exports import MAKERS
 from utils.pipeline import correct_sentence, remove_file, sentences_of
 from utils.planner import build_plan, to_ics
@@ -65,7 +65,8 @@ def demo():
 @bp.post("/demo/ask")
 def demo_ask():
     question = text(body(), "question", 300, "Type a question first.")
-    return jsonify(answer_question(question, "demo", demo_lecture()["sentences"], use_llm=False))
+    return jsonify(answer_question(question, "demo", demo_lecture()["sentences"], use_llm=False,
+                                   path=os.path.join(SAMPLE_DIR, "demo.npy")))
 
 
 @bp.get("/demo/resources")
@@ -80,9 +81,14 @@ def list_lectures():
     return jsonify([summary(x) for x in store().list(g.user["id"])])
 
 
-def add(title, extension, save, course_id=None):
+def add(title, extension, save, course_id=None, words=None):
     if course_id:
         find_course(course_id)
+    limits = hosted.limits()
+    if limits["per_person"] and store().count_lectures(g.user["id"]) >= limits["per_person"]:
+        abort(409, f"This free copy keeps up to {limits['per_person']} lectures each. Delete one to add another.")
+    if limits["in_total"] and store().count_lectures() >= limits["in_total"]:
+        abort(503, "This free copy of Lecturyzer is full right now. The live demo still works.")
     lecture_id = store().new_id()
     filename = f"{lecture_id}.{extension}"
     path = os.path.join(store().audio_dir, filename)
@@ -90,9 +96,13 @@ def add(title, extension, save, course_id=None):
         save(path)
         if os.path.getsize(path) == 0:
             abort(400, "This file is empty. Choose another recording.")
+        store().keep(lecture_id, "audio", path)
     except BaseException:
         remove_file(path)
+        store().forget_file(lecture_id, "audio")
         raise
+    if words:
+        store().add_chunk(lecture_id, 0, words)
     store().create(lecture_id, title, filename, g.user["id"], course_id or None)
     worker().wake.set()
     return jsonify(summary(store().get(lecture_id))), 201
@@ -113,7 +123,9 @@ def upload():
 
 @bp.post("/sample")
 def sample():
-    return add("Why we forget (sample)", "mp3", lambda path: shutil.copyfile(os.path.join(SAMPLE_DIR, "why-we-forget.mp3"), path))
+    return add("Why we forget (sample)", "mp3", lambda path: shutil.copyfile(os.path.join(SAMPLE_DIR, "why-we-forget.mp3"), path),
+               # The words are already known, so a free copy doesn't spend its transcription allowance on them.
+               words=[w for s in demo_lecture()["sentences"] for w in s["words"]] if hosted.on() else None)
 
 
 @bp.get("/lectures/<lecture_id>")
@@ -176,7 +188,7 @@ def retry(lecture_id):
 @bp.get("/lectures/<lecture_id>/audio")
 def audio(lecture_id):
     path = store().audio_path(find_lecture(lecture_id))
-    if not os.path.exists(path):
+    if not store().bring_back(lecture_id, "audio", path):
         abort(404)
     return send_file(path, conditional=True)
 
@@ -185,9 +197,10 @@ def audio(lecture_id):
 def spectrogram(lecture_id):
     lecture = find_lecture(lecture_id)
     path = store().cache_path(lecture_id, "spec")
-    if not os.path.exists(path):
+    if not store().bring_back(lecture_id, "spec", path):
         if lecture["status"] != "ready":
             abort(404, "The picture of the sound isn't ready yet.")
+        store().bring_back(lecture_id, "audio", store().audio_path(lecture))
         transcription.save_spectrogram(transcription.decode(store().audio_path(lecture)), path)
     return send_file(path, mimetype="application/octet-stream", conditional=True, max_age=3600)
 
@@ -234,7 +247,9 @@ def delete_bookmark(lecture_id, bookmark_id):
 def ask(lecture_id):
     find_lecture(lecture_id, ready=True)
     question = text(body(), "question", 500, "Type a question first.")
-    return jsonify(answer_question(question, lecture_id, sentences_of(store(), lecture_id)))
+    path = store().cache_path(lecture_id, "npy")
+    store().bring_back(lecture_id, "npy", path)
+    return jsonify(answer_question(question, lecture_id, sentences_of(store(), lecture_id), path=path))
 
 
 @bp.get("/lectures/<lecture_id>/resources")
@@ -314,6 +329,8 @@ def search():
         abort(400, "Type at least two letters.")
     course_id = request.args.get("course")
     lectures = {x["id"]: x for x in store().list(g.user["id"]) if x["notes"] and (not course_id or x["course_id"] == course_id)}
+    for lecture_id in lectures:
+        store().bring_back(lecture_id, "npy", store().cache_path(lecture_id, "npy"))
     found = search_lectures(query, ((i, sentences_of(store(), i), store().cache_path(i, "npy")) for i in lectures))
     return jsonify(searched=len(lectures), results=[
         {**r, "title": lectures[r["id"]]["title"], "course_id": lectures[r["id"]]["course_id"]} for r in found])

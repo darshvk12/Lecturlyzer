@@ -3,7 +3,7 @@ import os
 import threading
 import traceback
 
-from utils import llm, question_answer, transcription
+from utils import hosted, llm, question_answer, transcription
 from utils.summarizer import make_notes
 from utils.text import split_sentences
 
@@ -33,7 +33,8 @@ class Worker:
             if lecture:
                 self.run(lecture)
             else:
-                self.wake.wait(timeout=5)
+                # Asking a hosted database every few seconds would keep it from ever sleeping.
+                self.wake.wait(timeout=600 if self.store.pool else 5)
 
     def _set(self, lecture_id, **values):
         if not self.store.update(lecture_id, **values):
@@ -61,15 +62,17 @@ class Worker:
         if lecture["notes"]:  # the transcript was corrected: only the notes need redoing
             return self._analyze(lecture_id)
         self._set(lecture_id, status="preparing", error=None)
+        self.store.bring_back(lecture_id, "audio", path)
         samples = transcription.decode(path)
-        if path.rsplit(".", 1)[-1] not in transcription.PLAYABLE:
-            filename = f"{lecture_id}.mp3"
-            transcription.make_playable(samples, os.path.join(self.store.audio_dir, filename))
-            self._set(lecture_id, filename=filename)
-            lecture["filename"] = filename
-            remove_file(path)
+        small = f"{lecture_id}.small.mp3"
+        if hosted.on() and lecture["filename"] != small:  # storage is scarce, so keep a small copy
+            self._replace_audio(lecture, small, samples, 32000)
+        elif path.rsplit(".", 1)[-1] not in transcription.PLAYABLE:
+            self._replace_audio(lecture, f"{lecture_id}.mp3", samples, 64000)
         self._set(lecture_id, duration=len(samples) / transcription.RATE, peaks=transcription.peaks(samples))
-        transcription.save_spectrogram(samples, self.store.cache_path(lecture_id, "spec"))
+        spectrogram = self.store.cache_path(lecture_id, "spec")
+        transcription.save_spectrogram(samples, spectrogram)
+        self.store.keep(lecture_id, "spec", spectrogram)
         try:
             transcription.load_models()
         except Exception as exc:
@@ -86,6 +89,14 @@ class Worker:
         del samples
         self._analyze(lecture_id)
 
+    def _replace_audio(self, lecture, filename, samples, bit_rate):
+        old, new = self.store.audio_path(lecture), os.path.join(self.store.audio_dir, filename)
+        transcription.make_playable(samples, new, bit_rate)
+        self.store.keep(lecture["id"], "audio", new)
+        self._set(lecture["id"], filename=filename)
+        lecture["filename"] = filename
+        remove_file(old)
+
     def _analyze(self, lecture_id):
         sentences = sentences_of(self.store, lecture_id)
         if sum(len(s["words"]) for s in sentences) < 5:
@@ -94,8 +105,10 @@ class Worker:
         notes = make_notes(sentences)
         if llm.enabled():
             notes = llm.rewrite_notes(notes, sentences)
+        vectors = self.store.cache_path(lecture_id, "npy")
+        question_answer.save_vectors(vectors, lecture_id, sentences)
+        self.store.keep(lecture_id, "npy", vectors)
         self._set(lecture_id, status="ready", notes=notes, stale=0)
-        question_answer.save_vectors(self.store.cache_path(lecture_id, "npy"), lecture_id, sentences)
 
 
 def sentences_of(store, lecture_id):
@@ -128,6 +141,7 @@ def correct_sentence(store, lecture_id, index, text):
             placed = True
     question_answer.forget(lecture_id)
     remove_file(store.cache_path(lecture_id, "npy"))
+    store.forget_file(lecture_id, "npy")
     return True
 
 

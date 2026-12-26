@@ -10,6 +10,7 @@ from flask import Blueprint, abort, g, jsonify, request, send_file, session
 from werkzeug.security import check_password_hash, generate_password_hash
 
 from routes.common import body, store, text, worker
+from utils import hosted
 from utils.exports import MAKERS
 from utils.pipeline import remove_file, sentences_of
 
@@ -80,6 +81,9 @@ def signup():
     name, email, password = text(data, "name", 80, "Enter your name."), _email(data), _password(data.get("password"))
     if store().user_by_email(email):
         abort(409, "There is already an account with this email. Log in instead.")
+    allowed = hosted.limits()["signups_a_day"]
+    if allowed and store().count_users(time.time() - 86400) >= allowed:
+        abort(503, "This free copy has had many new accounts today. Try again tomorrow, or explore the live demo.")
     code = _recovery_code()
     user_id = store().add_user(email, name, generate_password_hash(password), generate_password_hash(_plain(code)))
     sign_in(store().user(user_id))

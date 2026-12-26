@@ -13,7 +13,7 @@
 <link rel="stylesheet" href="/static/css/app.css">
 <script type="module" src="/static/js/app.js"></script>
 </head>
-<body>
+<body{% if hosted %} data-hosted{% endif %}>
 <a class="skip" href="#view">Skip to content</a>
 <header class="bar dark">
   <a class="brand" href="/app"><img src="/static/favicon.svg" alt="">Lecturyzer</a>
@@ -24,7 +24,7 @@
   <form id="quick" role="search" class="push"><label class="sr" for="quick-q">Search every lecture</label><input id="quick-q" name="q" type="search" placeholder="Search every lecture"></form>
   <a class="round" href="/app/search" data-section="search" data-icon="search" aria-label="Search"></a>
   <a class="btn main" href="/app/add" data-icon="add"><span>Add a lecture</span></a>
-  <details class="menu" id="account"><summary aria-label="Account">{{ user.name[:1] | upper }}</summary><div><strong id="who">{{ user.name }}</strong><a href="/app/settings" data-section="settings" data-icon="settings">Settings</a><a href="/help" data-icon="help">Help</a><button id="logout" data-icon="logout">Log out</button></div></details>
+  <details class="menu" id="account"><summary aria-label="Account">{{ user.name[:1] | upper if user else '' }}</summary><div><strong id="who">{{ user.name if user else '' }}</strong><a href="/app/settings" data-section="settings" data-icon="settings">Settings</a><a href="/help" data-icon="help">Help</a><button id="logout" data-icon="logout">Log out</button></div></details>
 </header>
 <div id="backdrop"></div>
 <main id="view" tabindex="-1"></main>

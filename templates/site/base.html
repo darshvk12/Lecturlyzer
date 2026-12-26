@@ -13,7 +13,7 @@
 <link rel="stylesheet" href="/static/css/site.css">
 <script type="module" src="/static/js/site.js"></script>
 </head>
-<body class="{% block body %}inner{% endblock %}" data-look="{% block look %}hour=.34;tilt=.8;dist=18;offX=.32;offY=.08{% endblock %}">
+<body{% if hosted %} data-hosted{% endif %} class="{% block body %}inner{% endblock %}" data-look="{% block look %}hour=.34;tilt=.8;dist=18;offX=.32;offY=.08{% endblock %}">
 <a class="skip" href="#main">Skip to content</a>
 <header class="bar dark">
   <a class="brand" href="/"><img src="/static/favicon.svg" alt="">Lecturyzer</a>

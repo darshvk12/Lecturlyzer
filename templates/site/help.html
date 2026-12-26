@@ -7,8 +7,8 @@
 <div class="sheet"><div class="wrap help">
 <p class="lede" id="help-none" hidden>No answer matches that. <a class="link" href="/contact">Ask us directly</a>.</p>
 <section><h2>Adding lectures</h2>
-{% call q('Which files can I add?') %}<p>MP3, M4A, WAV, FLAC, OGG, Opus, AAC, WMA, WebM, MP4, MOV and MKV, up to 500 MB and six hours. If a video is too big, export only its audio as MP3.</p>{% endcall %}
-{% call q('How long does it take?') %}<p>It depends on the computer. On an ordinary laptop, speech runs at roughly seven times real time, so an hour takes around nine minutes. The first lecture takes longer because the speech model, about 650 MB, is downloaded once.</p>{% endcall %}
+{% call q('Which files can I add?') %}<p>MP3, M4A, WAV, FLAC, OGG, Opus, AAC, WMA, WebM, MP4, MOV and MKV, up to {{ '25 MB and 30 minutes' if hosted else '500 MB and six hours' }}. If a video is too big, export only its audio as MP3.</p>{% endcall %}
+{% call q('How long does it take?') %}{% if hosted %}<p>A few minutes for a short lecture. This copy runs on a small free server that sleeps when nobody is using it, so the first page that needs it can take about a minute.</p>{% else %}<p>It depends on the computer. On an ordinary laptop, speech runs at roughly seven times real time, so an hour takes around nine minutes. The first lecture takes longer because the speech model, about 650 MB, is downloaded once.</p>{% endif %}{% endcall %}
 {% call q('Can I close the page while it works?') %}<p>Yes. Processing continues as long as Lecturyzer itself is running. If it’s stopped, it resumes from the last finished part when it starts again.</p>{% endcall %}
 {% call q('It says no speech was found') %}<p>The recording is silent, or too quiet to make out. Play the file to check, raise its volume, and add it again.</p>{% endcall %}
 {% call q('The microphone doesn’t work') %}<p>Allow microphone access for this site in your browser’s settings. Browsers only offer the microphone on localhost or over HTTPS.</p>{% endcall %}
