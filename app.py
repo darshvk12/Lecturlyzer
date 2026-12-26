@@ -1,322 +1,113 @@
-from flask import Flask, render_template, request, jsonify, send_from_directory
-from flask_cors import CORS
+"""Lecturyzer: turn lecture recordings into notes you can check against the audio."""
+import mimetypes
 import os
-import uuid
-from werkzeug.utils import secure_filename
-from utils.transcription import transcribe_audio
-from utils.summarizer import summarize_text, extract_key_topics
-from utils.question_answer import generate_questions, answer_question
-from utils.youtube_recommend import get_topic_videos, extract_meaningful_topics, is_valid_topic
-import warnings
-import traceback
-import time
-warnings.filterwarnings("ignore")
+import re
+import secrets
+from datetime import timedelta
 
-app = Flask(__name__)
-CORS(app)
-app.config['UPLOAD_FOLDER'] = 'uploads'
-app.config['MAX_CONTENT_LENGTH'] = 500 * 1024 * 1024  # 500MB max file size
+from dotenv import load_dotenv
 
-# Ensure upload directory exists
-os.makedirs(app.config['UPLOAD_FOLDER'], exist_ok=True)
+load_dotenv()
 
-# Store session data (in production, use proper session management)
-sessions = {}
+from flask import Flask, abort, g, jsonify, render_template, request, session
+from werkzeug.exceptions import HTTPException
 
-ALLOWED_EXTENSIONS = {'mp3', 'wav', 'ogg', 'm4a', 'flac', 'aac'}
+from routes import account, lectures, pages
+from utils.pipeline import Worker
+from utils.store import Store
 
-def allowed_file(filename):
-    return '.' in filename and filename.rsplit('.', 1)[1].lower() in ALLOWED_EXTENSIONS
+MAX_MB = 500
+LOCAL_HOSTS = {"localhost", "127.0.0.1", "[::1]"}
+OPEN_API = {"/api/account/signup", "/api/account/login", "/api/account/recover", "/api/demo", "/api/demo/ask", "/api/demo/resources"}
 
-def safe_cleanup_file(filepath):
-    """Safely cleanup uploaded files"""
+for ext, kind in {"m4a": "audio/mp4", "mp3": "audio/mpeg", "wav": "audio/wav", "flac": "audio/flac", "ogg": "audio/ogg",
+                  "js": "text/javascript", "woff2": "font/woff2", "spec": "application/octet-stream"}.items():
+    mimetypes.add_type(kind, f".{ext}")
+
+
+def secret_key(data_dir):
+    """From the environment, or made once and kept beside the data so sign-ins survive restarts."""
+    if os.getenv("SECRET_KEY"):
+        return os.environ["SECRET_KEY"]
+    path = os.path.join(data_dir, "secret.key")
     try:
-        if filepath and os.path.exists(filepath):
-            os.remove(filepath)
-            print(f"Cleaned up file: {filepath}")
-    except Exception as e:
-        print(f"Warning: Could not cleanup file {filepath}: {e}")
+        with open(path, "x", encoding="ascii") as f:
+            f.write(secrets.token_hex(32))
+    except FileExistsError:
+        pass
+    with open(path, encoding="ascii") as f:
+        return f.read().strip()
 
-@app.route('/')
-def index():
-    return render_template('index.html')
 
-@app.route('/upload', methods=['POST'])
-def upload_file():
-    filepath = None
-    try:
-        if 'audio' not in request.files:
-            return jsonify({'error': 'No audio file provided'}), 400
-        
-        file = request.files['audio']
-        if file.filename == '':
-            return jsonify({'error': 'No file selected'}), 400
-        
-        if not allowed_file(file.filename):
-            return jsonify({'error': 'Invalid file format. Supported: mp3, wav, ogg, m4a, flac, aac'}), 400
-        
-        # Generate unique session ID
-        session_id = str(uuid.uuid4())
-        
-        # Save uploaded file
-        filename = secure_filename(file.filename)
-        unique_filename = f"{session_id}_{filename}"
-        filepath = os.path.join(app.config['UPLOAD_FOLDER'], unique_filename)
-        file.save(filepath)
-        
-        # Process the audio with error handling
-        print(f"Transcribing audio file: {filepath}")
-        transcript = None
-        try:
-            transcript = transcribe_audio(filepath)
-        except Exception as e:
-            print(f"Transcription error: {e}")
-            traceback.print_exc()
-            return jsonify({'error': f'Transcription failed: {str(e)}'}), 500
-        
-        if not transcript or "Transcription failed" in transcript:
-            safe_cleanup_file(filepath)
-            return jsonify({'error': 'Failed to transcribe audio. Please check the file format and try again.'}), 500
-        
-        print(f"Transcription successful. Length: {len(transcript)} characters")
-        
-        # Generate summary with error handling
-        print(f"Generating summary...")
-        summary = "Summary generation failed"
-        try:
-            summary = summarize_text(transcript)
-            if summary == transcript or len(summary) > len(transcript) * 0.8:
-                # If summary is too similar to transcript, create a more concise one
-                from utils.summarizer import create_enhanced_extractive_summary
-                summary = create_enhanced_extractive_summary(transcript, num_sentences=3)
-        except Exception as e:
-            print(f"Summary error: {e}")
-            summary = "Unable to generate summary at this time."
-        
-        # Extract key topics with enhanced filtering
-        print(f"Extracting key topics...")
-        topics = []
-        try:
-            raw_topics = extract_key_topics(transcript)
-            # Filter out generic topics using the improved validation
-            topics = [topic for topic in raw_topics if is_valid_topic(topic)]
-            
-            # If we have too few valid topics, try to extract more meaningful ones
-            if len(topics) < 3:
-                meaningful_topics = extract_meaningful_topics(transcript, max_topics=8)
-                topics.extend(meaningful_topics)
-                # Remove duplicates while preserving order
-                seen = set()
-                topics = [topic for topic in topics if not (topic in seen or seen.add(topic))]
-            
-            # Limit to reasonable number
-            topics = topics[:8]
-            
-        except Exception as e:
-            print(f"Topic extraction error: {e}")
-            topics = ["General Topic", "Key Concepts"]
-        
-        # Generate questions with error handling
-        print(f"Generating questions...")
-        questions = []
-        try:
-            questions = generate_questions(transcript)
-        except Exception as e:
-            print(f"Question generation error: {e}")
-            questions = [
-                "What is the main topic of this lecture?",
-                "What are the key concepts discussed?",
-                "What examples are provided?",
-                "What conclusions are drawn?"
-            ]
-        
-        # Get YouTube recommendations with enhanced filtering
-        print(f"Getting YouTube recommendations for topics: {topics}")
-        recommendations = []
-        try:
-            valid_topics_for_videos = [topic for topic in topics if is_valid_topic(topic)]
-            print(f"Valid topics for video search: {valid_topics_for_videos}")
-            
-            for topic in valid_topics_for_videos[:3]:  # Limit to top 3 valid topics
-                try:
-                    videos = get_topic_videos(topic)
-                    if videos:  # Only add if we got actual results
-                        recommendations.extend(videos)
-                        print(f"Found {len(videos)} videos for topic: {topic}")
-                    else:
-                        print(f"No videos found for topic: {topic}")
-                except Exception as topic_error:
-                    print(f"Error getting videos for topic '{topic}': {topic_error}")
-                    continue
-                    
-        except Exception as e:
-            print(f"YouTube recommendation error: {e}")
-            recommendations = []
-        
-        processing_stats = {
-            'transcript_length': len(transcript),
-            'summary_length': len(summary),
-            'topics_found': len(topics),
-            'valid_topics': len([t for t in topics if is_valid_topic(t)]),
-            'questions_generated': len(questions),
-            'videos_found': len(recommendations)
-        }
-        print(f"Processing stats: {processing_stats}")
-        
-        # Store session data
-        sessions[session_id] = {
-            'transcript': transcript,
-            'summary': summary,
-            'topics': topics,
-            'questions': questions,
-            'recommendations': recommendations[:6],  # Limit to 6 videos
-            'filepath': filepath,
-            'processing_stats': processing_stats
-        }
-        
-        return jsonify({
-            'session_id': session_id,
-            'transcript': transcript,
-            'summary': summary,
-            'topics': topics,
-            'questions': questions,
-            'recommendations': recommendations[:6]
-        })
-        
-    except Exception as e:
-        print(f"Error processing upload: {str(e)}")
-        traceback.print_exc()
-        safe_cleanup_file(filepath)
-        return jsonify({'error': f'Processing failed: {str(e)}'}), 500
+def create_app(data_dir=None, start_worker=True):
+    app = Flask(__name__)
+    data_dir = data_dir or os.getenv("DATA_DIR") or os.path.join(app.root_path, "data")
+    store = Store(data_dir)
+    worker = Worker(store)
+    app.config.update(MAX_CONTENT_LENGTH=MAX_MB * 1024 * 1024, SECRET_KEY=secret_key(data_dir), SESSION_COOKIE_SAMESITE="Lax",
+                      SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SECURE=os.getenv("HTTPS") == "1",
+                      PERMANENT_SESSION_LIFETIME=timedelta(days=30))
+    app.extensions["lecturyzer"] = {"store": store, "worker": worker}
+    if start_worker:
+        worker.start()
 
-@app.route('/ask', methods=['POST'])
-def ask_question():
-    try:
-        data = request.get_json()
-        session_id = data.get('session_id')
-        question = data.get('question')
-        
-        if not session_id or session_id not in sessions:
-            return jsonify({'error': 'Invalid session'}), 400
-        
-        if not question:
-            return jsonify({'error': 'No question provided'}), 400
-        
-        transcript = sessions[session_id]['transcript']
-        
-        try:
-            answer = answer_question(question, transcript)
-        except Exception as e:
-            print(f"Error answering question: {e}")
-            answer = "I'm sorry, I couldn't process your question at this time. Please try rephrasing it or ask a different question."
-        
-        return jsonify({'answer': answer})
-        
-    except Exception as e:
-        print(f"Error in ask_question: {str(e)}")
-        traceback.print_exc()
-        return jsonify({'error': f'Failed to answer question: {str(e)}'}), 500
+    @app.before_request
+    def protect():
+        g.user = None
+        if request.path.startswith("/static/"):
+            return
+        exposed = os.getenv("HOST", "127.0.0.1") not in ("127.0.0.1", "localhost", "::1")
+        if not exposed and re.sub(r":\d+$", "", request.host) not in LOCAL_HOSTS:
+            abort(403, "Open Lecturyzer at localhost.")
+        # Other websites must not be able to act through a signed-in browser.
+        origin = request.headers.get("Origin")
+        if request.method not in ("GET", "HEAD") and origin and origin.split("://")[-1] != request.host:
+            abort(403, "Requests from other sites are not allowed.")
+        if session.get("user"):
+            user = store.user(session["user"])
+            if user and secrets.compare_digest(user["password"][-16:], session.get("key", "")):
+                g.user = user
+            else:
+                session.clear()
+        if request.path.startswith("/api/") and not g.user and request.path not in OPEN_API:
+            abort(401, "Log in to continue.")
 
-@app.route('/get_more_videos', methods=['POST'])
-def get_more_videos():
-    try:
-        data = request.get_json()
-        session_id = data.get('session_id')
-        topic = data.get('topic')
-        
-        if not session_id or session_id not in sessions:
-            return jsonify({'error': 'Invalid session'}), 400
-        
-        if not topic:
-            return jsonify({'error': 'No topic provided'}), 400
-        
-        if not is_valid_topic(topic):
-            return jsonify({'error': 'Invalid topic for video search'}), 400
-        
-        try:
-            videos = get_topic_videos(topic, max_results=10)
-        except Exception as e:
-            print(f"Error getting more videos: {e}")
-            videos = []
-        
-        return jsonify({'videos': videos})
-        
-    except Exception as e:
-        print(f"Error in get_more_videos: {str(e)}")
-        return jsonify({'error': f'Failed to get videos: {str(e)}'}), 500
+    @app.after_request
+    def headers(response):
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        response.headers["Referrer-Policy"] = "same-origin"
+        response.headers["Content-Security-Policy"] = (
+            "default-src 'self'; img-src 'self' data: https://i.ytimg.com; style-src 'self' 'unsafe-inline'; "
+            "media-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'")
+        if (request.path.startswith("/api/") and not request.path.endswith(("/audio", "/spectrogram"))) or request.path.startswith("/app"):
+            response.headers["Cache-Control"] = "no-store"
+        return response
 
-@app.route('/stats/<session_id>', methods=['GET'])
-def get_processing_stats(session_id):
-    try:
-        if session_id not in sessions:
-            return jsonify({'error': 'Invalid session'}), 400
-        
-        stats = sessions[session_id].get('processing_stats', {})
-        return jsonify(stats)
-        
-    except Exception as e:
-        print(f"Error getting stats: {str(e)}")
-        return jsonify({'error': f'Failed to get stats: {str(e)}'}), 500
+    @app.errorhandler(HTTPException)
+    def http_error(exc):
+        standard = not exc.description or exc.description == type(exc).description
+        messages = {404: "That lecture doesn't exist. It may have been deleted.",
+                    413: f"This file is over {MAX_MB} MB. Export it as MP3 and try again."}
+        if request.path.startswith("/api/"):
+            return jsonify(error=messages.get(exc.code, exc.description) if standard else exc.description), exc.code
+        return render_template("site/error.html", code=exc.code, message=None if standard else exc.description), exc.code
 
-@app.route('/validate_topic', methods=['POST'])
-def validate_topic():
-    try:
-        data = request.get_json()
-        topic = data.get('topic')
-        
-        if not topic:
-            return jsonify({'error': 'No topic provided'}), 400
-        
-        is_valid = is_valid_topic(topic)
-        return jsonify({'valid': is_valid, 'topic': topic})
-        
-    except Exception as e:
-        print(f"Error validating topic: {str(e)}")
-        return jsonify({'error': f'Failed to validate topic: {str(e)}'}), 500
+    @app.errorhandler(Exception)
+    def unexpected(exc):
+        app.logger.exception("Unhandled error")
+        if request.path.startswith("/api/"):
+            return jsonify(error="Something went wrong on the server. Details are in its log."), 500
+        return render_template("site/error.html", code=500, message=None), 500
 
-@app.route('/uploads/<filename>')
-def uploaded_file(filename):
-    return send_from_directory(app.config['UPLOAD_FOLDER'], filename)
+    for module in (pages, account, lectures):
+        app.register_blueprint(module.bp)
+    return app
 
-# Clean up old files periodically (basic implementation)
-@app.route('/cleanup', methods=['POST'])
-def cleanup():
-    try:
-        cleaned_count = 0
-        for session_id, session_data in list(sessions.items()):
-            if 'filepath' in session_data:
-                safe_cleanup_file(session_data['filepath'])
-                cleaned_count += 1
-        
-        sessions.clear()  # Clear all sessions
-        return jsonify({'message': f'Cleanup completed. Cleaned {cleaned_count} files.'}), 200
-    except Exception as e:
-        return jsonify({'error': str(e)}), 500
 
-@app.route('/health', methods=['GET'])
-def health_check():
-    return jsonify({
-        'status': 'healthy',
-        'timestamp': time.time(),
-        'active_sessions': len(sessions)
-    }), 200
-
-# Error handlers
-@app.errorhandler(413)
-def too_large(e):
-    return jsonify({'error': 'File too large. Maximum size is 500MB.'}), 413
-
-@app.errorhandler(500)
-def internal_server_error(e):
-    return jsonify({'error': 'Internal server error. Please try again.'}), 500
-
-@app.errorhandler(404)
-def not_found(e):
-    return jsonify({'error': 'Endpoint not found.'}), 404
-
-if __name__ == '__main__':
-    print("Starting Lecturyzer server...")
-    print("Make sure you have run the following commands:")
-    print("1. python -m spacy download en_core_web_sm")
-    print("2. python -c \"import nltk; nltk.download('averaged_perceptron_tagger_eng'); nltk.download('punkt_tab')\"")
-    app.run(debug=True, host='0.0.0.0', port=5000)
+if __name__ == "__main__":
+    from waitress import serve
+    host, port = os.getenv("HOST", "127.0.0.1"), int(os.getenv("PORT", "5000"))
+    print(f"Lecturyzer is running at http://{'localhost' if host == '127.0.0.1' else host}:{port}")
+    if host not in ("127.0.0.1", "localhost", "::1"):
+        print("Note: anyone who can reach this address can create an account. Put it behind HTTPS and set HTTPS=1.")
+    serve(create_app(), host=host, port=port, threads=8, max_request_body_size=(MAX_MB + 1) * 1024 * 1024)

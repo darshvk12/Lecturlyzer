@@ -1,507 +1,285 @@
-from transformers import pipeline
-import nltk
-from nltk.tokenize import sent_tokenize, word_tokenize
-from nltk.corpus import stopwords
-from nltk.tag import pos_tag
-from collections import Counter
+"""Turns timed sentences into notes: chapters, key points, terms, flashcards and a quiz.
+
+Everything is chosen from what was actually said and keeps its timestamp, so nothing is invented.
+"""
+import hashlib
+import random
 import re
-import warnings
-warnings.filterwarnings("ignore")
+from collections import Counter, defaultdict
 
-# Download required NLTK data with error handling
-def download_nltk_data():
-    try:
-        nltk.download('punkt', quiet=True)
-        nltk.download('punkt_tab', quiet=True)
-        nltk.download('stopwords', quiet=True)
-        nltk.download('averaged_perceptron_tagger', quiet=True)
-        nltk.download('averaged_perceptron_tagger_eng', quiet=True)
-        nltk.download('wordnet', quiet=True)
-    except Exception as e:
-        print(f"NLTK download warning: {e}")
+import numpy as np
 
-download_nltk_data()
+from utils.text import STOP, content_stems, embed, stem, tokens
 
-# Initialize models
-summarizer_model = None
-nlp = None
+CUES = re.compile(r"\b(important|key|remember|means?|defined|called|because|therefore|shows?|found|reason|result|"
+                  r"must|never|always|main|crucial|essential|in summary|in short)\b", re.I)
+DANGLING = re.compile(r"^(and |but |so |or )?(this|that|these|those|it|they|he|she|there|here|such|which|if you)\b", re.I)
+CHATTER = re.compile(r"\b(welcome|see you|thank you|thanks|good (morning|afternoon|evening)|next (week|time|lecture)|"
+                     r"let's (start|begin|move|turn|look)|let me|today we|any questions|by the end)\b", re.I)
+TURN = re.compile(r"^(so |now|okay|ok|let's|next|the (first|second|third|fourth|next|last|final) |moving on|finally|let me)", re.I)
+LEAD = re.compile(r"^(?:so|now|and|but|well|okay|then)\b,?\s+", re.I)
+DEFINITION = re.compile(
+    r"^(?P<term>[^,.;:?]{2,48}?)\s+(?P<verb>means|refers to|is defined as|are defined as|is known as|is|are)\s+(?P<body>.{18,})$", re.I)
 
-def load_models():
-    global summarizer_model, nlp
-    
-    if summarizer_model is None:
-        try:
-            print("Loading summarization model...")
-            summarizer_model = pipeline(
-                "summarization",
-                model="facebook/bart-large-cnn",
-                tokenizer="facebook/bart-large-cnn"
-            )
-            print("Summarization model loaded successfully")
-        except Exception as e:
-            print(f"Error loading summarization model: {e}")
-            try:
-                # Fallback to a smaller model
-                summarizer_model = pipeline(
-                    "summarization",
-                    model="sshleifer/distilbart-cnn-12-6"
-                )
-                print("Loaded fallback summarization model")
-            except Exception as e2:
-                print(f"Failed to load any summarization model: {e2}")
-    
-    if nlp is None:
-        try:
-            print("Loading spaCy model...")
-            import spacy
-            nlp = spacy.load("en_core_web_sm")
-            print("spaCy model loaded successfully")
-        except Exception as e:
-            print(f"Error loading spaCy model: {e}")
-            print("Please install spaCy English model: python -m spacy download en_core_web_sm")
 
-def chunk_text(text, max_length=1024):
-    """Split text into chunks suitable for summarization"""
-    try:
-        sentences = sent_tokenize(text)
-        chunks = []
-        current_chunk = ""
-        
-        for sentence in sentences:
-            if len(current_chunk) + len(sentence) < max_length:
-                current_chunk += sentence + " "
-            else:
-                if current_chunk:
-                    chunks.append(current_chunk.strip())
-                current_chunk = sentence + " "
-        
-        if current_chunk:
-            chunks.append(current_chunk.strip())
-        
-        return chunks
-    except Exception as e:
-        print(f"Error chunking text: {e}")
-        return [text]
+def clock(seconds):
+    s = int(seconds)
+    return f"{s // 3600}:{s // 60 % 60:02d}:{s % 60:02d}" if s >= 3600 else f"{s // 60}:{s % 60:02d}"
 
-def summarize_text(text):
-    """Generate a comprehensive summary of the text that's distinct from the transcript"""
-    try:
-        load_models()
-        
-        if not text or len(text.strip()) < 50:
-            return "Text is too short to summarize effectively."
-        
-        # Clean the text
-        text = re.sub(r'\s+', ' ', text).strip()
-        
-        if summarizer_model is None:
-            return create_enhanced_extractive_summary(text)
-        
-        # Calculate appropriate max_length based on input length for more concise summaries
-        input_length = len(text.split())
-        # Make summaries more concise - aim for 10-15% of original length
-        max_length = min(150, max(40, input_length // 8))  # More aggressive compression
-        min_length = min(25, max_length // 3)
-        
-        # For very long texts, chunk them
-        if len(text) > 1024:
-            chunks = chunk_text(text, 800)  # Smaller chunks for better processing
-            summaries = []
-            
-            for chunk in chunks:
-                if len(chunk) > 50:  # Skip very short chunks
-                    try:
-                        chunk_length = len(chunk.split())
-                        chunk_max = min(100, max(25, chunk_length // 6))  # More aggressive
-                        chunk_min = min(15, chunk_max // 3)
-                        
-                        summary = summarizer_model(
-                            chunk,
-                            max_length=chunk_max,
-                            min_length=chunk_min,
-                            do_sample=False,
-                            num_beams=4,
-                            length_penalty=2.0,
-                            early_stopping=True
-                        )
-                        summaries.append(summary[0]['summary_text'])
-                    except Exception as e:
-                        print(f"Error summarizing chunk: {e}")
-                        continue
-            
-            if summaries:
-                # Combine chunk summaries and create a final coherent summary
-                combined_summary = " ".join(summaries)
-                
-                # If combined summary is still long, summarize it again
-                if len(combined_summary) > 800:
-                    try:
-                        combined_length = len(combined_summary.split())
-                        final_max = min(150, max(40, combined_length // 4))
-                        final_min = min(25, final_max // 3)
-                        
-                        final_summary = summarizer_model(
-                            combined_summary,
-                            max_length=final_max,
-                            min_length=final_min,
-                            do_sample=False,
-                            num_beams=4,
-                            length_penalty=2.0,
-                            early_stopping=True
-                        )
-                        return post_process_summary(final_summary[0]['summary_text'])
-                    except:
-                        return post_process_summary(combined_summary[:400] + "...")
-                
-                return post_process_summary(combined_summary)
-            else:
-                return create_enhanced_extractive_summary(text)
-        
-        else:
-            # Direct summarization for shorter texts
-            try:
-                summary = summarizer_model(
-                    text,
-                    max_length=max_length,
-                    min_length=min_length,
-                    do_sample=False,
-                    num_beams=4,
-                    length_penalty=2.0,
-                    early_stopping=True
-                )
-                return post_process_summary(summary[0]['summary_text'])
-            except Exception as e:
-                print(f"Error in direct summarization: {e}")
-                return create_enhanced_extractive_summary(text)
-    
-    except Exception as e:
-        print(f"Error in summarization: {e}")
-        return create_enhanced_extractive_summary(text)
 
-def post_process_summary(summary):
-    """
-    Post-process the summary to make it more readable and structured
-    """
-    try:
-        # Clean up the summary
-        summary = summary.strip()
-        
-        # Ensure proper sentence structure
-        sentences = sent_tokenize(summary)
-        
-        # Remove very short sentences (likely fragments)
-        meaningful_sentences = [s for s in sentences if len(s.split()) > 3]
-        
-        # Limit to most important sentences (3-5 for readability)
-        if len(meaningful_sentences) > 5:
-            meaningful_sentences = meaningful_sentences[:5]
-        
-        # Join sentences and ensure proper formatting
-        processed_summary = " ".join(meaningful_sentences)
-        
-        # Add structure indicators if the summary covers multiple topics
-        if len(meaningful_sentences) >= 3:
-            # Try to identify if there are distinct topics
-            topics = identify_summary_topics(processed_summary)
-            if len(topics) > 1:
-                processed_summary = structure_multi_topic_summary(processed_summary, topics)
-        
-        return processed_summary
-    
-    except Exception as e:
-        print(f"Error in post-processing: {e}")
-        return summary
+def tidy(text):
+    text = LEAD.sub("", text.strip())
+    return text[:1].upper() + text[1:]
 
-def identify_summary_topics(summary):
-    """
-    Identify distinct topics in the summary
-    """
-    try:
-        sentences = sent_tokenize(summary)
-        topics = []
-        
-        # Look for topic indicators
-        topic_indicators = [
-            'first', 'second', 'third', 'next', 'then', 'also', 'additionally',
-            'furthermore', 'moreover', 'however', 'in contrast', 'on the other hand'
-        ]
-        
-        for sentence in sentences:
-            sentence_lower = sentence.lower()
-            if any(indicator in sentence_lower for indicator in topic_indicators):
-                topics.append(sentence)
-        
-        return topics
-    except:
-        return []
 
-def structure_multi_topic_summary(summary, topics):
-    """
-    Add structure to multi-topic summaries
-    """
-    try:
-        # For now, just ensure good flow between sentences
-        sentences = sent_tokenize(summary)
-        
-        # Add transition words where appropriate
-        structured_sentences = []
-        for i, sentence in enumerate(sentences):
-            if i == 0:
-                structured_sentences.append(sentence)
-            elif i == len(sentences) - 1:
-                # Last sentence - add conclusion indicator if not present
-                if not any(word in sentence.lower() for word in ['conclusion', 'summary', 'overall', 'finally']):
-                    structured_sentences.append(f"Overall, {sentence.lower()}")
-                else:
-                    structured_sentences.append(sentence)
-            else:
-                structured_sentences.append(sentence)
-        
-        return " ".join(structured_sentences)
-    except:
-        return summary
-
-def create_enhanced_extractive_summary(text, num_sentences=4):
-    """Create an enhanced extractive summary by selecting important sentences with better scoring"""
-    try:
-        sentences = sent_tokenize(text)
-        if len(sentences) <= num_sentences:
-            return text
-        
-        sentence_scores = {}
-        
-        # Get word frequencies
-        try:
-            words = word_tokenize(text.lower())
-            stop_words = set(stopwords.words('english'))
-        except:
-            stop_words = {'the', 'a', 'an', 'and', 'or', 'but', 'in', 'on', 'at', 'to', 'for', 'of', 'with', 'by'}
-            words = text.lower().split()
-        
-        # Filter meaningful words
-        meaningful_words = [word for word in words if word.isalnum() and word not in stop_words and len(word) > 2]
-        word_freq = Counter(meaningful_words)
-        
-        # Score sentences based on multiple factors
-        for i, sentence in enumerate(sentences):
-            try:
-                sentence_words = word_tokenize(sentence.lower())
-            except:
-                sentence_words = sentence.lower().split()
-            
-            score = 0
-            word_count = 0
-            
-            # Factor 1: Word frequency score
-            for word in sentence_words:
-                if word in word_freq:
-                    score += word_freq[word]
-                    word_count += 1
-            
-            # Factor 2: Position score (first and last sentences are often important)
-            position_score = 0
-            if i == 0:  # First sentence
-                position_score = 2
-            elif i == len(sentences) - 1:  # Last sentence
-                position_score = 1.5
-            elif i < len(sentences) * 0.3:  # Early sentences
-                position_score = 1.2
-            
-            # Factor 3: Sentence length score (prefer medium-length sentences)
-            length_score = 0
-            sentence_length = len(sentence_words)
-            if 10 <= sentence_length <= 25:  # Optimal length
-                length_score = 1.5
-            elif 6 <= sentence_length <= 30:  # Good length
-                length_score = 1.0
-            else:
-                length_score = 0.5
-            
-            # Factor 4: Keyword presence (educational terms, important concepts)
-            keyword_score = 0
-            educational_keywords = [
-                'important', 'key', 'main', 'primary', 'significant', 'crucial',
-                'essential', 'fundamental', 'basic', 'concept', 'principle',
-                'theory', 'method', 'approach', 'result', 'conclusion'
-            ]
-            
-            sentence_lower = sentence.lower()
-            for keyword in educational_keywords:
-                if keyword in sentence_lower:
-                    keyword_score += 0.5
-            
-            # Combine all factors
-            if word_count > 0:
-                final_score = (score / word_count) + position_score + length_score + keyword_score
-                sentence_scores[sentence] = final_score
-        
-        # Select top sentences
-        top_sentences = sorted(sentence_scores.items(), key=lambda x: x[1], reverse=True)[:num_sentences]
-        
-        # Maintain original order for coherence
-        summary_sentences = []
-        for sentence in sentences:
-            if any(sentence == s[0] for s in top_sentences):
-                summary_sentences.append(sentence)
-        
-        # Create a more structured summary
-        summary_text = " ".join(summary_sentences)
-        
-        # Add summary structure
-        if len(summary_sentences) > 2:
-            # Try to identify the main topic from the first sentence
-            first_sentence = summary_sentences[0]
-            if not first_sentence.lower().startswith(('this', 'the lecture', 'in this')):
-                summary_text = f"This lecture covers {first_sentence.lower()}"
-                if len(summary_sentences) > 1:
-                    summary_text += f" {' '.join(summary_sentences[1:])}"
-        
-        return summary_text
-    
-    except Exception as e:
-        print(f"Error in enhanced extractive summary: {e}")
-        return text[:400] + "..." if len(text) > 400 else text
-
-def extract_key_topics(text, max_topics=10):
-    """Extract key topics from the text using multiple methods"""
-    try:
-        load_models()
-        
-        topics = set()
-        
-        # Method 1: Named Entity Recognition with spaCy (if available)
-        if nlp is not None:
-            try:
-                doc = nlp(text)
-                for ent in doc.ents:
-                    if ent.label_ in ['PERSON', 'ORG', 'EVENT', 'PRODUCT', 'WORK_OF_ART', 'LAW', 'LANGUAGE']:
-                        topic = ent.text.strip()
-                        if len(topic) > 2 and len(topic) < 50:
-                            topics.add(topic)
-            except Exception as e:
-                print(f"Error in NER topic extraction: {e}")
-        
-        # Method 2: Important noun phrases (if spaCy available)
-        if nlp is not None:
-            try:
-                doc = nlp(text)
-                for chunk in doc.noun_chunks:
-                    if len(chunk.text.strip()) > 3 and len(chunk.text.strip()) < 50:
-                        # Filter out common phrases
-                        chunk_text = chunk.text.strip().lower()
-                        if not any(common in chunk_text for common in ['this', 'that', 'these', 'those', 'some', 'many', 'few']):
-                            topics.add(chunk.text.strip())
-            except Exception as e:
-                print(f"Error in noun phrase extraction: {e}")
-        
-        # Method 3: POS tagging for important nouns (with error handling)
-        try:
-            sentences = sent_tokenize(text)
-            for sentence in sentences[:10]:  # Focus on first 10 sentences
-                try:
-                    words = word_tokenize(sentence)
-                    pos_tags = pos_tag(words)
-                    
-                    # Extract consecutive nouns
-                    noun_phrase = []
-                    for word, pos in pos_tags:
-                        if pos.startswith('NN') or pos.startswith('JJ'):  # Nouns and adjectives
-                            noun_phrase.append(word)
-                        else:
-                            if len(noun_phrase) >= 2:
-                                phrase = ' '.join(noun_phrase)
-                                if 3 < len(phrase) < 50:
-                                    topics.add(phrase)
-                            noun_phrase = []
-                    
-                    # Don't forget the last phrase
-                    if len(noun_phrase) >= 2:
-                        phrase = ' '.join(noun_phrase)
-                        if 3 < len(phrase) < 50:
-                            topics.add(phrase)
-                except Exception as e:
-                    print(f"Error processing sentence in POS tagging: {e}")
+def key_terms(sentences, limit=16):
+    """Phrases the lecturer keeps returning to, with every moment they come up."""
+    seen, surface, home = Counter(), defaultdict(Counter), defaultdict(set)
+    for s in sentences:
+        for piece in re.split(r"[,.;:?!()\"]", s["text"]):
+            run = []
+            for word in re.findall(r"[^\W_]+(?:['’\-][^\W_]+)*", piece) + [""]:
+                low = word.lower().replace("’", "'")
+                if low and low not in STOP and not low.isdigit() and len(low) > 2:
+                    run.append(word)
                     continue
-        except Exception as e:
-            print(f"Error in POS tagging: {e}")
-        
-        # Method 4: Frequency-based keyword extraction (always works)
-        try:
-            # Clean text and extract words
-            clean_text = re.sub(r'[^\w\s]', ' ', text.lower())
-            try:
-                words = word_tokenize(clean_text)
-                stop_words = set(stopwords.words('english'))
-            except:
-                words = clean_text.split()
-                stop_words = {'the', 'a', 'an', 'and', 'or', 'but', 'in', 'on', 'at', 'to', 'for', 'of', 'with', 'by'}
-            
-            # Remove stopwords and short words
-            words = [word for word in words if len(word) > 3 and word not in stop_words]
-            
-            # Get most frequent words as potential topics
-            word_freq = Counter(words)
-            frequent_words = [word for word, count in word_freq.most_common(20) if count >= 2]
-            
-            for word in frequent_words:
-                if word.isalpha():  # Only alphabetic words
-                    topics.add(word.capitalize())
-        
-        except Exception as e:
-            print(f"Error in frequency-based extraction: {e}")
-        
-        # Convert to list and sort by relevance (longer phrases first, then alphabetically)
-        topic_list = list(topics)
-        topic_list.sort(key=lambda x: (-len(x.split()), x.lower()))
-        
-        # Filter and clean topics
-        cleaned_topics = []
-        for topic in topic_list[:max_topics * 2]:  # Get more than needed for filtering
-            topic = topic.strip()
-            if (len(topic) > 2 and 
-                not topic.lower() in ['the', 'and', 'or', 'but', 'in', 'on', 'at', 'to', 'for', 'of', 'with', 'by'] and
-                not re.match(r'^\d+$', topic)):  # Not just numbers
-                cleaned_topics.append(topic)
-        
-        # If we have no topics, create some basic ones
-        if not cleaned_topics:
-            cleaned_topics = ["General Topic", "Key Concepts", "Learning Material"]
-        
-        return cleaned_topics[:max_topics]
-    
-    except Exception as e:
-        print(f"Error in topic extraction: {e}")
-        # Fallback: simple word frequency
-        try:
-            try:
-                words = word_tokenize(text.lower())
-                stop_words = set(stopwords.words('english'))
-            except:
-                words = text.lower().split()
-                stop_words = {'the', 'a', 'an', 'and', 'or', 'but', 'in', 'on', 'at', 'to', 'for', 'of', 'with', 'by'}
-            
-            words = [word for word in words if len(word) > 4 and word.isalpha() and word not in stop_words]
-            
-            word_freq = Counter(words)
-            return [word.capitalize() for word, _ in word_freq.most_common(max_topics)]
-        except:
-            return ["General Topics", "Education", "Learning"]
+                for n in (1, 2, 3):
+                    for i in range(len(run) - n + 1):
+                        gram = run[i:i + n]
+                        key = tuple(stem(g.lower()) for g in gram)
+                        seen[key] += 1
+                        surface[key][" ".join(gram)] += 1
+                        home[key].add(s["i"])
+                run = []
+    scores = {}
+    for key, count in seen.items():
+        if count < 2 or (len(key) == 1 and len(key[0]) < 4):
+            continue
+        scores[key] = count * (1, 1.9, 2.3)[len(key) - 1] * (1 + 0.1 * len(home[key]))
+    chosen = []
+    for key in sorted(scores, key=lambda k: (-scores[k], k)):
+        joined = f" {' '.join(key)} "
+        if any(joined in f" {' '.join(k)} " and seen[key] <= seen[k] * 1.6 for k in scores if len(k) > len(key)):
+            continue
+        if any(f" {' '.join(k)} " in joined and len(k) > 1 for k in chosen):
+            continue
+        chosen.append(key)
+        if len(chosen) == limit:
+            break
+    terms = []
+    for key in chosen:
+        forms = surface[key]
+        name = forms.most_common(1)[0][0]
+        # Keep capitals only for names, which are capitalised every time.
+        if any(f[0].islower() for f in forms) or (len(forms) == 1 and not _is_name(name, sentences)):
+            name = name.lower()
+        terms.append({"name": name, "count": seen[key], "at": _mentions(key, sentences)})
+    return terms
 
-def get_text_statistics(text):
-    """Get basic statistics about the text"""
-    try:
-        try:
-            sentences = sent_tokenize(text)
-            words = word_tokenize(text)
-        except:
-            sentences = text.split('.')
-            words = text.split()
-        
-        return {
-            'word_count': len(words),
-            'sentence_count': len(sentences),
-            'character_count': len(text),
-            'avg_sentence_length': len(words) / len(sentences) if sentences else 0
-        }
-    except Exception as e:
-        return {'error': str(e)}
+
+def _is_name(name, sentences):
+    return any(re.search(rf"[\w,]\s+{re.escape(name)}\b", s["text"]) for s in sentences)
+
+
+def _mentions(key, sentences):
+    times = []
+    for s in sentences:
+        words = [(stem(re.sub(r"^\W+|\W+$", "", w).lower()), t) for w, t in s["words"]]
+        for i in range(len(words) - len(key) + 1):
+            if tuple(w for w, _ in words[i:i + len(key)]) == key:
+                times.append(words[i][1])
+    return times
+
+
+def split_chapters(sentences, vectors):
+    """Best split into topically tight stretches (dynamic programming over sentence vectors)."""
+    n = len(sentences)
+    minutes = (sentences[-1]["end"] - sentences[0]["start"]) / 60
+    k = int(np.clip(round(2.2 * max(minutes, 0.1) ** 0.5), 1, 14))
+    shortest = 3
+    k = min(k, max(1, n // (shortest + 1)))
+    if k == 1:
+        return [(0, n)]
+    total = np.vstack([np.zeros(vectors.shape[1]), np.cumsum(vectors, axis=0)])
+    turn = np.array([0.45 if TURN.match(s["text"]) else 0.0 for s in sentences] + [0.0])
+    ideal = n / k
+    best = np.full((k + 1, n + 1), np.inf)
+    back = np.zeros((k + 1, n + 1), int)
+    best[0, 0] = 0
+    for j in range(shortest, n + 1):
+        starts = np.arange(0, j - shortest + 1)
+        length = j - starts
+        spread = length - ((total[j] - total[starts]) ** 2).sum(1) / length
+        cost = spread + 0.12 * ideal * np.log(length / ideal) ** 2 - turn[starts]
+        for c in range(1, k + 1):
+            options = best[c - 1, starts] + cost
+            pick = int(np.argmin(options))
+            best[c, j], back[c, j] = options[pick], pick
+    while not np.isfinite(best[k, n]):
+        k -= 1
+    bounds, j = [], n
+    for c in range(k, 0, -1):
+        i = int(back[c, j])
+        bounds.append((i, j))
+        j = i
+    return bounds[::-1]
+
+
+def rank_sentences(sentences, vectors, terms):
+    """How much each sentence would be worth writing down."""
+    centre = vectors.mean(0)
+    centrality = vectors @ (centre / (np.linalg.norm(centre) or 1))
+    centrality = (centrality - centrality.min()) / (np.ptp(centrality) or 1)
+    weights = {stem(w): 1 / (i + 3) for i, t in reversed(list(enumerate(terms))) for w in tokens(t["name"])}
+    scores = []
+    for s, c in zip(sentences, centrality):
+        count = len(s["words"])
+        score = c + 1.4 * sum(weights.get(w, 0) for w in set(content_stems(s["text"])))
+        score += 0.3 * bool(CUES.search(s["text"]))
+        score -= 0.7 * bool(DANGLING.match(s["text"])) + 1.2 * bool(CHATTER.search(s["text"]))
+        score -= 0.8 * s["text"].endswith("?") + 0.6 * (count < 7) + 0.3 * (count < 10) + 0.4 * (count > 38)
+        scores.append(float(score))
+    return np.array(scores)
+
+
+def pick(indices, scores, vectors, count):
+    """Highest-scoring sentences that don't repeat each other, back in spoken order."""
+    chosen, pool = [], [i for i in indices if scores[i] > 0] or [max(indices, key=lambda i: scores[i])]
+    while pool and len(chosen) < count:
+        value = [scores[i] - 0.9 * max((float(vectors[i] @ vectors[c]) for c in chosen), default=0) for i in pool]
+        chosen.append(pool.pop(int(np.argmax(value))))
+    return sorted(chosen)
+
+
+def chapter_title(text, others, terms, used):
+    """The key term most particular to this stretch of the lecture."""
+    here, rest = f" {' '.join(content_all(text))} ", f" {' '.join(content_all(others))} "
+    ranked = []
+    for order, t in enumerate(terms):
+        needle = f" {' '.join(stem(w) for w in tokens(t['name']))} "
+        inside = here.count(needle)
+        if inside > 1 or (inside and order < 4):
+            ranked.append((inside ** 1.2 / (inside + rest.count(needle) + 1) * (1 + 0.25 * needle.strip().count(" "))
+                           - order * 0.01, t["name"]))
+    ranked = [name for _, name in sorted(ranked, reverse=True) if name not in used]
+    if not ranked:
+        common = [w for w, _ in Counter(t for t in tokens(text) if t not in STOP and len(t) > 4).most_common(4) if w not in used]
+        ranked = common[:1]
+    if not ranked:
+        return None
+    used.add(ranked[0])
+    title = ranked[0]
+    if len(ranked) > 1 and not set(tokens(ranked[1])) & set(tokens(title)) and len(title) + len(ranked[1]) < 34:
+        used.add(ranked[1])
+        title += " and " + ranked[1]
+    return title[:1].upper() + title[1:]
+
+
+def content_all(text):
+    return [stem(t) for t in tokens(text)]
+
+
+def find_definitions(sentences, terms):
+    known = {" ".join(stem(w) for w in tokens(t["name"])) for t in terms}
+    found, used = [], set()
+    for s in sentences:
+        m = DEFINITION.match(LEAD.sub("", s["text"]))
+        if not m or CHATTER.search(s["text"]):
+            continue
+        term = re.sub(r"^(the|an|a)\s+", "", m["term"].strip(), flags=re.I)
+        key = " ".join(stem(w) for w in tokens(term))
+        body = m["body"].strip()
+        if DANGLING.match(term) or not content_stems(term) or len(term.split()) > 4 or key in used:
+            continue
+        if len(body.split()) < 4 or (m["verb"].lower() in ("is", "are") and len(body.split()) < 6):
+            continue
+        if m["verb"].lower() in ("is", "are") and not (key in known and re.match(r"(an?|the|one of|when|how)\b", body, re.I)):
+            continue
+        used.add(key)
+        found.append({"term": term if _is_name(term, sentences) and term[0].isupper() and term.lower() not in known else term.lower(),
+                      "asked": re.sub(r"^(The|An|A)\b", lambda a: a[0].lower(), m["term"].strip()) if m["term"].strip().lower() != term.lower() else None,
+                      "body": body[:1].upper() + body[1:], "at": s["start"], "i": s["i"]})
+    return found
+
+
+def _blank(text, term):
+    pattern = r"\b" + r"\s+".join(re.escape(w) for w in term.split()) + r"(?:e?s)?\b"
+    hits = re.findall(pattern, text, flags=re.I)
+    return re.sub(pattern, "_____", text, flags=re.I) if len(hits) == 1 else None
+
+
+def _id(*parts):
+    return hashlib.sha1("|".join(parts).encode()).hexdigest()[:10]
+
+
+def practice(sentences, scores, terms, definitions):
+    """Flashcards and multiple-choice questions, all answerable from the recording."""
+    names = [t["name"] for t in terms]
+    cards = [{"id": _id("def", d["term"]), "front": f"What is meant by “{d['term']}”?", "back": d["body"], "at": d["at"]}
+             for d in definitions]
+    cloze, per_term, taken = [], Counter(), {d["i"] for d in definitions}
+    for i in np.argsort(-scores):
+        s = sentences[int(i)]
+        if s["i"] in taken or not 8 <= len(s["words"]) <= 32 or scores[i] <= 0 or CHATTER.search(s["text"]):
+            continue
+        for name in sorted(names, key=lambda x: (per_term[x], -len(x.split()))):
+            blank = _blank(tidy(s["text"]), name)
+            if blank and per_term[name] < 2:
+                cloze.append({"text": blank, "answer": name, "at": s["start"]})
+                per_term[name] += 1
+                break
+        if len(cloze) >= 14:
+            break
+    for c in cloze[:max(4, 16 - len(cards))]:
+        cards.append({"id": _id("cloze", c["text"]), "front": c["text"], "back": c["answer"][:1].upper() + c["answer"][1:], "at": c["at"]})
+
+    quiz = []
+    if len(names) >= 4:
+        asks = [(f"Which term fits this description? {d['body']}", d["term"], d["at"]) for d in definitions]
+        asks += [(c["text"], c["answer"], c["at"]) for c in cloze]
+        for prompt, answer, at in asks[:12]:
+            rng = random.Random(prompt)
+            said = set(content_stems(prompt)) | set(content_stems(answer))
+            wrong = [n for n in names if not set(content_stems(n)) & said]
+            rng.shuffle(wrong)
+            wrong.sort(key=lambda n: abs(len(n.split()) - len(answer.split())))
+            if len(wrong) < 3:
+                continue
+            options = wrong[:3] + [answer]
+            rng.shuffle(options)
+            quiz.append({"prompt": prompt, "options": options, "answer": options.index(answer), "at": at})
+    return sorted(cards, key=lambda c: c["at"]), quiz
+
+
+def suggest_questions(definitions, terms):
+    asks = [f"What is {d['asked'] or d['term']}?" for d in definitions[:3]]
+    defined = {d["term"] for d in definitions[:3]}
+    asks += [f"What did the lecturer say about {t['name']}?" for t in terms if t["name"] not in defined]
+    return list(dict.fromkeys(asks))[:5]
+
+
+def make_notes(sentences):
+    vectors, _ = embed([s["text"] for s in sentences])
+    terms = key_terms(sentences)
+    scores = rank_sentences(sentences, vectors, terms)
+    bounds, used, chapters = split_chapters(sentences, vectors), set(), []
+    for n, (a, b) in enumerate(bounds):
+        text = " ".join(s["text"] for s in sentences[a:b])
+        others = " ".join(s["text"] for s in sentences[:a] + sentences[b:])
+        minutes = (sentences[b - 1]["end"] - sentences[a]["start"]) / 60
+        points = pick(range(a, b), scores, vectors, int(np.clip(round(1.5 + minutes * 1.2), 2, 7)))
+        chapters.append({
+            "title": chapter_title(text, others, terms, used) or f"Part {n + 1}",
+            "start": sentences[a]["start"], "end": sentences[b - 1]["end"], "first": a, "last": b - 1,
+            "points": [{"text": tidy(sentences[i]["text"]), "start": sentences[i]["start"], "end": sentences[i]["end"]} for i in points],
+        })
+    for c, following in zip(chapters, chapters[1:]):
+        c["end"] = following["start"]
+    top = pick(range(len(sentences)), scores, vectors, 3)
+    definitions = find_definitions(sentences, terms)
+    cards, quiz = practice(sentences, scores, terms, definitions)
+    return {
+        "overview": [{"text": tidy(sentences[i]["text"]), "start": sentences[i]["start"], "end": sentences[i]["end"]} for i in top],
+        "chapters": chapters, "terms": terms, "cards": cards, "quiz": quiz,
+        "questions": suggest_questions(definitions, terms), "written_by": "recording",
+    }

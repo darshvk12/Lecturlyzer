@@ -1,0 +1,14 @@
+{% extends 'site/base.html' %}
+{% block title %}About | Lecturyzer{% endblock %}
+{% block look %}hour=.62;tilt=.8;dist=16;offX=.34;offY=.1{% endblock %}
+{% block main %}
+<header class="vista"><h1>Notes should lead back to the voice</h1></header>
+<div class="sheet"><div class="wrap prose">
+<p class="lede">Lecturyzer is an open-source study tool made by Darsh.</p>
+<p>Plenty of tools will summarise a recording. The trouble starts when the summary is wrong and there’s no quick way to tell. Lecturyzer is built the other way round: every point, card and answer carries the time it was said, and one press plays it.</p>
+<p>That idea decides the rest. By default the notes use the lecturer’s own sentences, because those can’t be made up. Questions the lecture doesn’t cover are refused instead of guessed at. Mistakes in the transcript can be corrected, because there will be some.</p>
+<h2>What it costs</h2><p>Nothing. The code is published under the MIT licence, and you can run it on your own computer. There’s no paid tier and no advertising.</p>
+<h2>What it’s made with</h2><p>Speech recognition is NVIDIA’s Parakeet TDT 0.6B v3, used under the CC BY 4.0 licence. Meaning-based search uses the BGE small English model. The typefaces are Newsreader and Instrument Sans, both under the SIL Open Font License, and the icons are from Lucide. The galaxies are drawn live in your browser from the recording’s own sound: louder moments make brighter stars, and pauses leave dark gaps. There are no stock images. The sample lecture was written for this project and read by a synthetic voice trained on the public-domain LJ Speech recordings.</p>
+<h2>Get involved</h2><p>Bug reports and pull requests are welcome on <a class="link" href="https://github.com/darshvk12/Lecturlyzer" rel="noopener">GitHub</a>. If something about it helped or annoyed you, <a class="link" href="/contact">get in touch</a>.</p>
+</div></div>
+{% endblock %}

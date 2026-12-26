@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Lecturyzer</title>
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#04050a">
+<link rel="icon" href="/static/favicon.svg">
+<link rel="preload" href="/static/fonts/newsreader.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/static/css/base.css">
+<link rel="stylesheet" href="/static/css/study.css">
+<link rel="stylesheet" href="/static/css/app.css">
+<script type="module" src="/static/js/app.js"></script>
+</head>
+<body>
+<a class="skip" href="#view">Skip to content</a>
+<header class="bar dark">
+  <a class="brand" href="/app"><img src="/static/favicon.svg" alt="">Lecturyzer</a>
+  <nav class="places" aria-label="Main">
+    <a href="/app" data-section="home" data-icon="desk"><span>Desk</span></a><a href="/app/library" data-section="library" data-icon="library"><span>Library</span></a>
+    <a href="/app/review" data-section="review" data-icon="review"><span>Review</span></a><a href="/app/planner" data-section="planner" data-icon="planner"><span>Planner</span></a>
+  </nav>
+  <form id="quick" role="search" class="push"><label class="sr" for="quick-q">Search every lecture</label><input id="quick-q" name="q" type="search" placeholder="Search every lecture"></form>
+  <a class="round" href="/app/search" data-section="search" data-icon="search" aria-label="Search"></a>
+  <a class="btn main" href="/app/add" data-icon="add"><span>Add a lecture</span></a>
+  <details class="menu" id="account"><summary aria-label="Account">{{ user.name[:1] | upper }}</summary><div><strong id="who">{{ user.name }}</strong><a href="/app/settings" data-section="settings" data-icon="settings">Settings</a><a href="/help" data-icon="help">Help</a><button id="logout" data-icon="logout">Log out</button></div></details>
+</header>
+<div id="backdrop"></div>
+<main id="view" tabindex="-1"></main>
+<div id="toast" role="status"></div>
+<noscript><p>Lecturyzer needs JavaScript to play and search your lectures.</p></noscript>
+</body>
+</html>

@@ -1,0 +1,22 @@
+{% extends 'site/base.html' %}
+{% set names = {'login':'Log in','signup':'Create your account','recover':'Reset your password'} %}
+{% block title %}{{ names[kind] }} | Lecturyzer{% endblock %}
+{% block body %}entry{% endblock %}{% block look %}{{ {'login':'hour=0;tilt=.7','signup':'hour=.62;tilt=.95','recover':'hour=.34;tilt=.4'}[kind] }};dist=15;offX=-.2;offY=.2{% endblock %}
+{% block main %}
+<div class="entry-page"><div class="wrap">
+<p class="entry-line">{{ {"login":"Your lectures are where you left them","signup":"Bring a recording. Leave with a galaxy.","recover":"There’s always a way back"}[kind] }}</p>
+<div class="entry-form"><h1>{{ names[kind] }}</h1>
+<form data-entry="{{ kind }}">
+{% if kind == 'signup' %}<div class="field"><label for="name">Name</label><input id="name" name="name" autocomplete="name" maxlength="80" required></div>{% endif %}
+<div class="field"><label for="email">Email</label><input id="email" name="email" type="email" autocomplete="username" required></div>
+{% if kind == 'recover' %}<div class="field"><label for="code">Recovery code</label><input id="code" name="code" autocomplete="off" required placeholder="XXXXX-XXXXX-XXXXX-XXXXX"><small>You were given this when you created your account.</small></div>{% endif %}
+<div class="field"><label for="password">{{ 'New password' if kind == 'recover' else 'Password' }}</label><input id="password" name="password" type="password" autocomplete="{{ 'current-password' if kind == 'login' else 'new-password' }}" {% if kind != 'login' %}minlength="10"{% endif %} required>{% if kind != 'login' %}<small>At least 10 characters</small>{% endif %}</div>
+<p class="problem" role="alert"></p>
+<button class="btn main">{{ {'login':'Log in','signup':'Create account','recover':'Set new password'}[kind] }}</button>
+</form>
+<p class="other">{% if kind == 'login' %}New here? <a class="link" href="/signup">Create an account</a>. Forgot your password? <a class="link" href="/recover">Use your recovery code</a>.
+{% elif kind == 'signup' %}Already have an account? <a class="link" href="/login">Log in</a>. By creating one you accept the <a class="link" href="/terms">terms</a>.
+{% else %}Remembered it? <a class="link" href="/login">Log in</a>.{% endif %}</p></div>
+
+</div></div>
+{% endblock %}

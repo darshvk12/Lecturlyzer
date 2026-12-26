@@ -1,155 +1,99 @@
-# 📚 Lecturyzer
+# Lecturyzer
 
-Lecturyzer is an AI-powered web application that transforms lecture audio into comprehensive learning resources. It helps students and educators by automatically transcribing, summarizing, extracting key points, generating an index of topics, answering queries, and recommending YouTube videos — all in one intuitive platform.
+Turn a lecture recording into notes, flashcards, a quiz and answers, where everything plays back the moment it came from.
 
-# 🚀 Features
+Speech recognition and analysis run on the machine that runs Lecturyzer. No API key, GPU or FFmpeg install is needed.
 
-🎙️ Upload Audio – Upload lectures in .mp3, .wav, or other formats.
+## What's in it
 
-📝 Transcription – Generate accurate text transcripts from lecture audio.
+**The website**: home, features, how it works, who it's for, a live demo that needs no account, help, contact, about, privacy, terms, and pages to sign up, log in and recover an account.
 
-✨ Summarization – Get concise summaries of lengthy lectures.
+**The app**
+- **Desk**: cards ready to review, what's coming up, and where you left off.
+- **Library and courses**: sort, filter and group lectures.
+- **Add a lecture**: a file up to 500 MB and 6 hours (MP3, M4A, WAV, FLAC, OGG, AAC, WebM, or the audio of MP4, MOV and MKV), or record in the browser. The transcript appears live, and work resumes if the app is closed midway.
+- **The galaxy**: every lecture is a galaxy built from its own spectrogram. Time spirals out from the first word at the core, louder moments burn brighter, pauses are dark gaps, and each chapter has its own colour. Press play and you fly through it as the words are spoken. A lecture dims while its flashcards wait and lights up again as you review. Drawn live with WebGL; without it, or with reduced motion turned on, you get a still view.
+- **Notes, transcript, quiz and questions** for each lecture. Press any line to hear it. Answers name their sources, and it says so when the lecture doesn't cover something.
+- **Corrections**: fix a misheard sentence in place, then rebuild the notes from it.
+- **My notes**: pin a thought to any second.
+- **Review**: flashcards from every lecture, returning after 1, 3, 7, 16, 35 and 90 days as you keep getting them right.
+- **Search** every lecture by meaning as well as by word.
+- **Planner**: set an exam date and get three passes over each lecture, with export to your calendar.
+- **Export** notes (Markdown or PDF), transcript, captions (SRT), flashcards (CSV for Anki), or the whole library as a zip.
 
-📌 Key Points Extraction – Highlight the most important points and insights.
+## Run it
 
-❓ Question Answering – Ask questions and get AI-generated answers based on the lecture content.
+Needs Python 3.11 or newer.
 
-📺 YouTube Suggestions – Receive educational video recommendations related to lecture topics.
-
-# 🛠️ Tech Stack
-
-Frontend: HTML5, CSS3, JavaScript
-
-Backend: Python (Flask)
-
-APIs & Libraries:
-
-SpeechRecognition / Whisper (transcription)
-
-HuggingFace Transformers (summarization & QnA)
-
-Google Translate API & gTTS (multilingual support)
-
-YouTube Data API (video recommendations)
-
-# 📂 Project Structure
-Lecturyzer/
-
-│── app.py                  # Flask backend (main entry point)
-
-│── requirements.txt        # Python dependencies
-
-│── README.md               # Project documentation
-
-│
-
-├── static/                 # CSS, JS, images
-
-│
-
-├── templates/              # HTML templates (frontend)
-
-│ 
-└── index.html
-
-│
-
-├── uploads/                # Uploaded audio files
-│
-└── utils/                  # Core application logic
-    ├── transcription.py    # Handles lecture transcription
-    ├── summarizer.py       # Summarization logic
-    ├── question_answer.py  # Q&A system
-    └── youtube_recommend.py# YouTube API integration
-
-# ⚙️ Installation & Setup
-
-Clone the repository
-
-git clone https://github.com/darshvk12/lecturyzer.git
-cd lecturyzer
-
-
-Create a virtual environment
-
-python -m venv venv
-# On Windows
-venv\Scripts\activate
-# On macOS/Linux
-source venv/bin/activate
-
-
-# Install dependencies
-
+```
+git clone https://github.com/darshvk12/Lecturlyzer.git
+cd Lecturlyzer
+python -m venv .venv
+.venv\Scripts\activate          # macOS or Linux: source .venv/bin/activate
 pip install -r requirements.txt
-
-
-Set up environment variables
-Create a .env file in the root directory with your API keys:
-
-OPENAI_API_KEY=your_openai_key
-
-Run the app
-
 python app.py
+```
 
+Open http://localhost:5000, create an account and try the sample lecture. The account lives in a database on your machine. If you used Lecturyzer before it had accounts, the first account you create takes over your existing lectures. The first lecture downloads the speech and search models (about 750 MB in total); after that it works offline.
 
-Open in browser
+## Optional settings
 
-http://127.0.0.1:5000/
+Copy `.env.example` to `.env`.
 
-#  How It Works
+| Setting | What it adds |
+| --- | --- |
+| `ASR_MODEL`, `ASR_LANGUAGE` | Whisper, for Hindi and other languages the default model doesn't cover. Slower, with approximate word timing. |
+| `LLM_MODEL` with `OPENAI_API_KEY` or `LLM_BASE_URL` | Notes and answers written by a language model, from any OpenAI-compatible endpoint including a local Ollama. **Transcript text is sent to that endpoint.** Every point must cite a real line of the transcript or it is dropped. |
+| `YOUTUBE_API_KEY` | Actual videos in Further reading, instead of search links. |
+| `SECRET_KEY` | Signs the login cookie. Without one, a random key is made and kept in the data folder. |
+| `HTTPS` | Set to `1` behind HTTPS so the login cookie is never sent unencrypted. |
+| `HOST`, `PORT`, `DATA_DIR` | Where it runs and where lectures are kept. If you change `HOST`, anyone who can reach the address can create an account, so put it behind HTTPS. |
 
-Upload an audio lecture file.
+## Keyboard
 
-Transcription → Converts audio into text using SpeechRecognition or Whisper.
+Space plays and pauses, left and right skip 5 seconds, `F` flies full screen, `/` jumps to the question box, and on a flipped flashcard `1` is missed and `2` is knew it.
 
-Summarization & Key Points → Transformer models generate a concise summary and key insights.
+## Good to know
 
-Q&A System → Users ask questions, and AI responds based on the transcript.
+- Speech recognition mishears things, names especially. That is why every line can be played.
+- Without a language model, notes are selected sentences rather than rewritten ones, and answers are quotes.
+- Chapters, key terms and quizzes are tuned for English. Other languages transcribe, but their notes will be rougher.
 
-Topic Extraction & YouTube Suggestions → Identifies core topics and fetches related YouTube videos.
+## How it's built
 
-# 🔐 Security & Limitations
+```
+app.py                       App setup, sign-in checks, security headers
+routes/pages.py              The public website
+routes/account.py            Sign up, log in, recovery, settings
+routes/lectures.py           Lectures, courses, review, search, planner
+utils/pipeline.py            Background worker: upload to notes, resumable; corrections
+utils/transcription.py       Decoding (PyAV), speech recognition (ONNX Runtime), spectrogram
+utils/text.py                Sentences with timing, sentence vectors
+utils/summarizer.py          Chapters, key points, terms, flashcards, quiz
+utils/question_answer.py     Answers with sources, search across lectures
+utils/planner.py             Study plan and calendar file
+utils/exports.py             Notes, transcript, captions and flashcards as files
+utils/youtube_recommend.py   Further reading
+utils/llm.py                 Optional language model
+utils/store.py               SQLite storage
+static/js/world.js           The galaxy: gas, stars and light drawn from a spectrogram (WebGL2)
+static/js/flight.js          Flying through it: motion, named stars and spoken words
+static/js/player.js          The lecture player
+static/js/covers.js          Lecture covers painted from each lecture's sound
+static/js/icons.js           Lucide icons used by the app
+static/js/study.js, app.js   The study page and the other app screens
+static/js/site.js            The public site
+tests/                       python -m pytest
+```
 
-API rate limits may apply (OpenAI, YouTube).
+## Credits
 
-Transcription accuracy depends on audio clarity.
+Fonts: Newsreader and Instrument Sans, SIL Open Font License. Icons: Lucide, ISC License. Both licences are in `static/fonts`. The sample lecture was written for this project and read by a synthetic voice trained on the public-domain LJ Speech dataset. Speech model: NVIDIA Parakeet TDT 0.6B v3 (CC BY 4.0).
 
-Uploaded files and generated content are temporary by default (extendable).
+## License
 
-# 📈 Future Enhancements
+MIT.
 
-📄 Export transcripts & summaries as PDF
+## Author
 
-🎤 Voice-enabled chatbot for Q&A
-
-🎯 Personalized lecture recommendations
-
-👤 User accounts with history & analytics
-
-# 🤝 Contributing
-
-Contributions are always welcome!
-
-Fork this repository
-
-Create a new branch (feature/new-feature)
-
-Commit your changes
-
-Open a Pull Request
-
-# 📜 License
-
-This project is licensed under the MIT License. See the LICENSE
- file for details.
-
-# 🙋‍♂️ Author
-
-Darsh
-📧 darshvk12@gmail.com
-
-⭐ Show Your Support
-
-If you found this project helpful, give it a star ⭐ on GitHub and share it with your peers!
+Darsh, darshvk12@gmail.com. Contributions are welcome: fork, branch, and open a pull request.

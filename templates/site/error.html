@@ -1,0 +1,10 @@
+{% extends 'site/base.html' %}
+{% block title %}{{ 'Page not found' if code == 404 else 'Something went wrong' }} | Lecturyzer{% endblock %}
+{% block look %}hour=1;tilt=.8;dist=20;rise=.12;gas=.8{% endblock %}
+{% block main %}
+<div class="lost dark">
+{% if code == 404 %}<h1>Nothing was said here</h1><p class="lede">No voice, no stars. This page doesn’t exist, or it has moved.</p>
+{% elif code == 403 %}<h1>That isn’t allowed</h1><p class="lede">{{ message or 'You don’t have access to this page.' }}</p>
+{% else %}<h1>Something went wrong</h1><p class="lede">{{ message or 'The page couldn’t be loaded. Try again in a moment.' }}</p>{% endif %}
+<div class="row"><a class="btn main" href="/">Go to the home page</a><a class="btn line" href="/help">Get help</a></div></div>
+{% endblock %}

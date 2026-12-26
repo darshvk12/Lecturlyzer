@@ -1,0 +1,21 @@
+{% extends 'site/base.html' %}
+{% block title %}How it works | Lecturyzer{% endblock %}
+{% block description %}What happens between adding a recording and studying from it, step by step.{% endblock %}
+{% block look %}hour=0;tilt=.95;dist=17;offX=.36;offY=.05{% endblock %}
+{% block main %}
+<header class="vista"><h1>What happens to your recording</h1><p class="lede">Six steps, all on the machine running Lecturyzer. A four-minute lecture took just under a minute on an ordinary laptop, including loading the speech model.</p></header>
+<div class="sheet"><ol class="wrap steps">
+<li><canvas data-cover="rise=.18;tilt=.9;gas=.12;dist=18" aria-hidden="true"></canvas><div><h2>It listens for speech</h2><p>The file is decoded and silence is set aside. Only the parts with someone talking go any further, which saves time on long pauses.</p></div></li>
+<li><canvas data-cover="rise=.5;tilt=.9;gas=.12;dist=18" aria-hidden="true"></canvas><div><h2>It writes down every word</h2><p>An open speech model from NVIDIA, Parakeet, transcribes the audio and records when each word was said. It covers English and 24 other European languages. A second model can be switched on for Hindi, Arabic, Japanese and many others.</p></div></li>
+<li><canvas data-cover="rise=1;tilt=1.15;range=53.8,120;gas=.12;hour=.34;dist=18" aria-hidden="true"></canvas><div><h2>It finds where the topic changes</h2><p>Each sentence is turned into numbers that stand for its meaning. Where the meaning shifts and stays shifted, a new chapter begins, named after the terms that set it apart.</p></div></li>
+<li><canvas data-cover="tilt=1;gas=.12;spin=1;rest=1;hour=0;dist=18" aria-hidden="true"></canvas><div><h2>It picks out what matters</h2><p>Sentences that are central to a chapter, that define something, or that the lecturer flagged with phrases like “the important point is” become the key points.</p></div></li>
+<li><canvas data-cover="tilt=.6;gas=.12;spin=2.4;dim=.45;dist=18" aria-hidden="true"></canvas><div><h2>It writes cards and questions</h2><p>Definitions turn into flashcards and quiz questions. Wrong answers are drawn from other terms in the same lecture, so they’re plausible.</p></div></li>
+<li><canvas data-cover="tilt=1.4;spin=4;gas=.12;hour=1;dist=18" aria-hidden="true"></canvas><div><h2>It answers from the source</h2><p>Your question is matched against every sentence. If the best match isn’t close enough, you’re told the lecture doesn’t clearly answer it.</p></div></li>
+</ol>
+<section class="wrap limits"><h2>Where it falls short</h2>
+<ul><li><b>Names and jargon get misheard.</b> In our own sample, “pattern” came out as “patent” before we corrected it. Check anything that looks odd by playing the line.</li>
+<li><b>Noisy rooms hurt.</b> A phone at the back of a large hall gives a much rougher transcript than one on the lectern.</li>
+<li><b>It can’t see the board.</b> Diagrams, slides and equations that were never spoken aloud won’t appear.</li>
+<li><b>It can refuse a fair question.</b> The threshold leans towards saying “not covered”. Try rewording with the lecturer’s own terms.</li></ul></section></div>
+{% set close_title = 'Watch it work on the sample lecture' %}{% include 'site/_close.html' %}
+{% endblock %}

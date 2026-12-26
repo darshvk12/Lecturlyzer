@@ -1,0 +1,33 @@
+{% extends 'site/base.html' %}
+{% block title %}Help | Lecturyzer{% endblock %}
+{% block look %}hour=.34;tilt=1.2;dist=20;offX=.4;offY=.1{% endblock %}
+{% block main %}
+{% macro q(question) %}<details><summary>{{ question }}</summary><div>{{ caller() }}</div></details>{% endmacro %}
+<header class="vista"><h1>Help</h1><div class="help-search"><label class="sr" for="help-q">Search the help pages</label><input type="search" id="help-q" placeholder="Search, for example: captions"></div></header>
+<div class="sheet"><div class="wrap help">
+<p class="lede" id="help-none" hidden>No answer matches that. <a class="link" href="/contact">Ask us directly</a>.</p>
+<section><h2>Adding lectures</h2>
+{% call q('Which files can I add?') %}<p>MP3, M4A, WAV, FLAC, OGG, Opus, AAC, WMA, WebM, MP4, MOV and MKV, up to 500 MB and six hours. If a video is too big, export only its audio as MP3.</p>{% endcall %}
+{% call q('How long does it take?') %}<p>It depends on the computer. On an ordinary laptop, speech runs at roughly seven times real time, so an hour takes around nine minutes. The first lecture takes longer because the speech model, about 650 MB, is downloaded once.</p>{% endcall %}
+{% call q('Can I close the page while it works?') %}<p>Yes. Processing continues as long as Lecturyzer itself is running. If it’s stopped, it resumes from the last finished part when it starts again.</p>{% endcall %}
+{% call q('It says no speech was found') %}<p>The recording is silent, or too quiet to make out. Play the file to check, raise its volume, and add it again.</p>{% endcall %}
+{% call q('The microphone doesn’t work') %}<p>Allow microphone access for this site in your browser’s settings. Browsers only offer the microphone on localhost or over HTTPS.</p>{% endcall %}
+</section>
+<section><h2>Studying</h2>
+{% call q('Some words are wrong') %}<p>Open the Transcript tab and choose Correct mistakes. Click a sentence, fix it and press Enter. Then choose Update the notes to rebuild the notes, flashcards and quiz. Rebuilding can replace cards whose text changed, and those start their schedule again.</p>{% endcall %}
+{% call q('It says the lecture doesn’t answer my question') %}<p>Reword the question using the lecturer’s own terms, or try the closest moments listed under the reply. The cut-off is strict on purpose, so it sometimes misses a fair question.</p>{% endcall %}
+{% call q('When do flashcards come back?') %}<p>After 1, 3, 7, 16, 35 and then 90 days, as long as you keep knowing them. A miss sends the card back to the start.</p>{% endcall %}
+{% call q('How does the planner choose dates?') %}<p>It takes the days between setting the exam date and the exam, and places three passes at about a third, two thirds and just before the end. Lectures in the same course are staggered. A session is done when you review any of that lecture’s cards on or after its date.</p>{% endcall %}
+{% call q('Are there keyboard shortcuts?') %}<dl class="keys"><div><dt>Space</dt><dd>Play or pause</dd></div><div><dt>Left and right arrows</dt><dd>Move five seconds</dd></div><div><dt>/</dt><dd>Ask a question</dd></div><div><dt>1 and 2</dt><dd>Missed it, or knew it, once a card is turned over</dd></div></dl>{% endcall %}
+</section>
+<section><h2>Your account and data</h2>
+{% call q('I forgot my password') %}<p><a class="link" href="/recover">Use the recovery code</a> you were given when you signed up. Lecturyzer doesn’t send email, so without the code or the password an account can’t be reopened.</p>{% endcall %}
+{% call q('How do I export captions or Anki cards?') %}<p>Open a lecture and choose Export. Captions download as SRT. For Anki, download the CSV and use File, Import in Anki. To take everything at once, go to Settings and choose Download everything.</p>{% endcall %}
+{% call q('How do I delete everything?') %}<p>Settings, then Delete account. It removes your recordings, notes and history from the server straight away, and it can’t be undone.</p>{% endcall %}
+</section>
+<section><h2>Running it yourself</h2>
+{% call q('How do I install it?') %}<p>Follow the steps in the <a class="link" href="https://github.com/darshvk12/Lecturlyzer#readme" rel="noopener">README on GitHub</a>. You need Python and about 2 GB of free space. No graphics card is needed.</p>{% endcall %}
+{% call q('Does it work in Hindi and other languages?') %}<p>The standard model covers English and 24 other European languages. For Hindi, Arabic, Japanese and others, set ASR_MODEL as described in the .env.example file. It’s slower and its word timing is approximate, and notes are tuned for English.</p>{% endcall %}
+</section>
+</div></div>
+{% endblock %}
