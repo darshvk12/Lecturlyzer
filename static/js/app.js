@@ -3,10 +3,11 @@ import { cardDeck } from './cards.js';
 import { record } from './recorder.js';
 import { Writer } from './script.js';
 import { chalk, lectureBoard } from './chalk.js';
+import { enter, slide, raise, pick, carry } from './motion.js';
 
 const root = document.getElementById('view');
 const MOST = HOSTED ? 25 : 500; // MB
-let me, leave = null, visit = 0;
+let me, leave = null, visit = 0, place = null, arriving = true; // arriving: a new screen, not the same one refreshed
 
 fillIcons();
 
@@ -22,7 +23,11 @@ async function route() {
   leave = null;
   const mine = ++visit, current = () => mine === visit;
   const [match, view, section] = ROUTES.map(([re, v, s]) => [location.pathname.match(re), v, s]).find(r => r[0]) || [null, missing, ''];
+  arriving = place !== location.pathname;
+  place = location.pathname;
+  const was = document.querySelector('.places [aria-current]');
   for (const a of document.querySelectorAll('[data-section]')) a.dataset.section === section ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current');
+  slide(was, document.querySelector('.places [aria-current]'), '::before');
   document.getElementById('account').open = false;
   document.body.classList.remove('in-lecture');
   scrollTo(0, 0);
@@ -44,8 +49,10 @@ function page(title, actions, ...content) { frame(title, actions, null, content)
 function frame(title, actions, front, content) {
   document.title = `${title} | Lecturyzer`;
   root.className = '';
+  const old = arriving && root.querySelector(':scope > .head:not(.raised)');
   content = [content].flat(3).filter(Boolean);
-  root.replaceChildren(h('div', { class: `head slate ${content.length ? '' : 'whole'}` }, h('div', { class: 'inner' }, h('header', { class: 'page-head' }, chalk(h('h1', {}, title)), actions ? h('div', { class: 'row' }, actions) : null), front)), ...(content.length ? [h('div', { class: 'sheet' }, h('div', { class: 'inner' }, content))] : []));
+  root.replaceChildren(h('div', { class: `head slate ${content.length ? '' : 'whole'}` }, h('div', { class: 'inner' }, h('header', { class: 'page-head' }, chalk(h('h1', {}, title), { slow: arriving }), actions ? h('div', { class: 'row' }, actions) : null), front)), ...(content.length ? [h('div', { class: 'sheet' }, h('div', { class: 'inner' }, content))] : []));
+  if (arriving) { enter(root); raise(root, old); }
 }
 function missing() { page('This page doesn’t exist', null, h('a', { class: 'btn main', href: '/app' }, 'Go to your desk')); }
 
@@ -53,6 +60,7 @@ document.addEventListener('click', e => {
   const link = e.target.closest('a[href^="/app"]');
   if (!link || e.ctrlKey || e.metaKey || e.shiftKey || e.button) return;
   e.preventDefault();
+  pick(link);
   go(link.getAttribute('href'));
 });
 addEventListener('popstate', route);
@@ -68,7 +76,7 @@ const courseName = (courses, id) => courses.find(c => c.id === id)?.name;
 function lectureWall(lectures, courses) {
   return h('ul', { class: 'wall' }, lectures.map(l => {
     const cover = h('canvas', { 'aria-hidden': 'true' }), course = courseName(courses, l.course_id);
-    lectureBoard(cover, l);
+    lectureBoard(cover, l, { time: arriving ? 1000 : 0 });
     return h('li', {}, h('a', { href: `/app/lecture/${l.id}`, class: working(l) ? 'busy' : '' }, h('span', { class: 'framed' }, cover),
       l.status === 'ready' ? (l.due ? h('span', { class: 'due' }, `${l.due} to review`) : null) : h('span', { class: `due ${l.status === 'failed' ? 'bad' : ''}` }, l.status === 'transcribing' ? `Listening, ${Math.round(l.progress * 100)}%` : STATE[l.status]),
       h('span', { class: 'plate' }, h('strong', {}, l.title), h('span', {}, l.status === 'failed' ? l.error : l.terms.length ? l.terms.map(cap).join(', ') : ''),
@@ -97,7 +105,7 @@ function forecastChart(days) {
   rest();
   return h('figure', { class: 'forecast slate' }, h('figcaption', {}, 'Cards returning over the next two weeks'),
     h('div', { class: 'bars', 'aria-hidden': 'true', onpointerleave: rest }, days.map((d, i) => h('div', { onpointerenter: () => { label.textContent = `${i ? day(d.date) : 'Today'}: ${plural(d.cards, 'card')}`; } },
-      d.cards === top && d.cards ? h('b', {}, d.cards) : null, h('i', { style: { height: `${d.cards / top * 100}%` } }), h('span', {}, i ? new Date(`${d.date}T12:00`).getDate() : 'Today')))), label,
+      d.cards === top && d.cards ? h('b', {}, d.cards) : null, h('i', { style: { height: `${d.cards / top * 100}%`, '--i': i } }), h('span', {}, i ? new Date(`${d.date}T12:00`).getDate() : 'Today')))), label,
     h('table', { class: 'sr' }, h('caption', {}, 'Cards returning each day'), h('tbody', {}, days.map(d => h('tr', {}, h('th', { scope: 'row' }, day(d.date)), h('td', {}, d.cards))))));
 }
 async function dashboard(_, current) {
@@ -115,7 +123,7 @@ async function dashboard(_, current) {
   let place = null;
   if (resume) {
     const cover = h('canvas', { 'aria-hidden': 'true' });
-    lectureBoard(cover, resume);
+    lectureBoard(cover, resume, { time: arriving ? 1400 : 0, stick: true });
     place = h('a', { class: 'resume', href: `/app/lecture/${resume.id}` }, h('span', { class: 'framed' }, cover), h('span', { class: 'go' }, icon('play')), h('span', { class: 'plate' }, h('span', {}, resume.position > 5 ? `Carry on from ${clock(resume.position)}` : 'Start this lecture'), h('strong', {}, resume.title),
       h('progress', { max: resume.duration, value: resume.position, 'aria-label': 'Listened' })));
   }
@@ -252,6 +260,7 @@ async function lecturePage(id, current) {
   const { study } = await import('./study.js');
   if (!current()) return;
   const close = study(root, lecture, { prefs: me.prefs, heading });
+  carry(root.querySelector('.stage'));
   return () => { document.removeEventListener('click', outside); close(); };
 }
 function processing(lecture, remove, current) {

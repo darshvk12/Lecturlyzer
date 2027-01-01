@@ -87,7 +87,7 @@ export async function home(sample) {
   /* chapters: each on its own board */
   $$('[data-chapter]').forEach((canvas, i) => {
     const c = lecture.notes.chapters[i], words = lecture.notes.terms.filter(t => t.at.some(x => x >= c.start && x < c.end)).slice(0, 4);
-    board(canvas, 480, 400, g => { const tall = say(g, c.title, 30, 26, 46, TINTS[i], { width: 420, lead: 1.14 }); line(g, [[30, 36 + tall], [300, 32 + tall]], TINTS[i], 4); words.forEach((t, k) => say(g, t.name, 34, 62 + tall + k * 50, 34, CHALK, { width: 900 })); });
+    board(canvas, 480, 400, g => { const tall = say(g, c.title, 30, 26, 46, TINTS[i], { width: 420, lead: 1.14 }); line(g, [[30, 36 + tall], [300, 32 + tall]], TINTS[i], 4); words.forEach((t, k) => say(g, t.name, 34, 62 + tall + k * 50, 34, CHALK, { width: 900 })); }, { time: 1300 + i * 250, stick: true });
   });
 
   /* notes that lead back to their place on the board */

@@ -80,7 +80,9 @@ function stick(ctx, color) {
   }
   return sticks.get(color);
 }
+let trace = null; // while a board is being prepared, every stroke is noted here so it can be drawn again at writing speed
 function rub(ctx, lines, width, color) {
+  trace?.push(...lines.map(pts => ({ pts, width })));
   const path = new Path2D();
   for (const l of lines) { path.moveTo(l[0][0], l[0][1]); for (const p of l.slice(1)) path.lineTo(p[0], p[1]); }
   ctx.save();
@@ -93,7 +95,7 @@ function rub(ctx, lines, width, color) {
 // Draws one word, up to `part` of the way through. Returns where the chalk is, if it is still writing.
 export function write(ctx, { text, x, y, size }, color = '#f6f5ec', part = 1, weight = 1) {
   const letters = spell(text), u = size / 22, r = seeded(hash(text) + Math.round(x * 3 + y * 7));
-  if (!letters) { ctx.save(); ctx.font = other(size); ctx.fillStyle = stick(ctx, color); ctx.globalAlpha *= part; ctx.fillText(text, x, y); ctx.restore(); return null; }
+  if (!letters) { trace?.push({ pts: [[x, y - size * .35], [x + measure(text, size), y - size * .35]], width: size }); ctx.save(); ctx.font = other(size); ctx.fillStyle = stick(ctx, color); ctx.globalAlpha *= part; ctx.fillText(text, x, y); ctx.restore(); return null; }
   let left = part >= 1 ? Infinity : part * letters.reduce((n, g) => n + g.sizes.reduce((a, b) => a + b, 0), 0), at = 0, tip = null;
   const lines = [];
   for (const g of letters) {
@@ -170,27 +172,69 @@ export function wipe(ctx, w, h, amount) {
   ctx.restore();
   return cut.at(-1);
 }
-// Paints once the canvas is near the screen, and again if its size changes.
-export function board(canvas, w, h, paint) {
+// Writes a finished picture out by hand: each stroke uncovers the part of the picture beneath it.
+// `k` is pixels per unit. With `stick`, a piece of chalk follows the writing. Returns a way to stop.
+function reveal(ctx, k, done, strokes, time, stick) {
+  const all = strokes.map(({ pts, width }) => { const at = [0]; for (let i = 1; i < pts.length; i++) at.push(at[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1])); return { pts, width, at, size: at.at(-1) + 9 }; });
+  const total = all.reduce((n, s) => n + s.size, 0), ink = ctx.createPattern(done, 'no-repeat'), canvas = ctx.canvas;
+  let n = 0, used = 0, from = 0, start = 0, frame = 0, chalk = null, over = false;
+  if (stick && canvas.parentElement) { chalk = document.createElement('i'); chalk.className = 'stick'; canvas.parentElement.append(chalk); }
+  const end = () => { if (over) return; over = true; cancelAnimationFrame(frame); clearTimeout(late); chalk?.remove(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, canvas.width, canvas.height); ctx.drawImage(done, 0, 0); };
+  const step = now => {
+    start ||= now;
+    const goal = now - start >= time ? Infinity : (now - start) / time * total;
+    let tip = null;
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.strokeStyle = ink; ctx.lineCap = ctx.lineJoin = 'round';
+    while (n < all.length && used < goal) {
+      const s = all[n], to = Math.min(s.at.at(-1), goal - used), point = d => { let i = 1; while (i < s.at.length - 1 && s.at[i] < d) i++; const a = s.pts[i - 1], b = s.pts[i] || a, t = s.pts[i] ? Math.min(1, (d - s.at[i - 1]) / (s.at[i] - s.at[i - 1] || 1)) : 0; return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]; };
+      const path = [point(from), ...s.pts.filter((_, i) => s.at[i] > from && s.at[i] < to), tip = point(to)];
+      ctx.lineWidth = (s.width * 1.6 + 3) * k;
+      ctx.beginPath(); path.forEach((p, i) => i ? ctx.lineTo(p[0] * k, p[1] * k) : ctx.moveTo(p[0] * k, p[1] * k)); ctx.stroke();
+      if (goal - used >= s.size) { used += s.size; n++; from = 0; } else { from = to; break; }
+    }
+    if (chalk && tip) { const f = canvas.clientWidth / canvas.width * k; chalk.style.transform = `translate(${canvas.offsetLeft + tip[0] * f}px, ${canvas.offsetTop + tip[1] * f}px) rotate(-38deg)`; }
+    if (n < all.length) frame = requestAnimationFrame(step); else end();
+  };
+  const late = setTimeout(end, time + 900); // a tab in the background doesn't get frames
+  frame = requestAnimationFrame(step);
+  return end;
+}
+const noted = paint => { trace = []; try { paint(); return trace; } finally { trace = null; } };
+
+// Paints once the canvas is near the screen, and again if its size changes. With `time`, it is written out as it comes into view.
+export function board(canvas, w, h, paint, { time = 0, stick = false } = {}) {
   canvas.style.aspectRatio = `${w} / ${h}`;
+  let waiting = time > 0 && !calm(), stop = null;
   const draw = async () => {
     await slateReady;
     const wide = canvas.clientWidth, dpr = Math.min(devicePixelRatio || 1, 2);
     if (!wide) return;
     const k = Math.round(wide * dpr) / w;
     if (canvas.width === Math.round(w * k) && canvas.done) return;
+    stop?.(); stop = null;
     canvas.width = Math.round(w * k); canvas.height = Math.round(h * k); canvas.done = true;
     const ctx = canvas.getContext('2d');
     ctx.scale(k, k);
     clean(ctx, w, h);
-    paint(ctx, w, h);
+    if (!waiting) { paint(ctx, w, h); return; }
+    new IntersectionObserver((e, self) => {
+      if (!e.some(x => x.isIntersecting)) return;
+      self.disconnect();
+      if (!waiting || !canvas.width) return;
+      waiting = false;
+      const done = document.createElement('canvas'), d = (done.width = canvas.width, done.height = canvas.height, done.getContext('2d')), scale = canvas.width / w;
+      d.scale(scale, scale);
+      clean(d, w, h);
+      stop = reveal(ctx, scale, done, noted(() => paint(d, w, h)), time, stick);
+    }, { threshold: .4 }).observe(canvas);
   };
   new IntersectionObserver((e, self) => { if (e.some(x => x.isIntersecting)) { self.disconnect(); draw(); new ResizeObserver(draw).observe(canvas); } }, { rootMargin: '400px' }).observe(canvas);
-  canvas.redraw = () => { canvas.done = false; draw(); };
+  canvas.redraw = () => { waiting = false; canvas.done = false; draw(); };
   return canvas;
 }
 // A lecture is a board with its title and its terms. What you are forgetting has been wiped.
-export function lectureBoard(canvas, lecture) {
+export function lectureBoard(canvas, lecture, how) {
   return board(canvas, 640, 400, (ctx, w, h) => {
     const n = hash(lecture.id), tint = TINTS[n % TINTS.length], r = seeded(n);
     let size = 54, l;
@@ -203,7 +247,7 @@ export function lectureBoard(canvas, lecture) {
     at.forEach((p, i) => { if (i) { const o = at[i - 1], d = Math.atan2(p.y - o.y, p.x - o.x); arrow(ctx, [[o.x + Math.cos(d) * (o.w / 2 + 26), o.y + Math.sin(d) * 34], [p.x - Math.cos(d) * (p.w / 2 + 32), p.y - Math.sin(d) * 40]], '#cfdcd4', 2.6); } });
     at.forEach((p, i) => { const c = i ? CHALK : tint; say(ctx, p.t, p.x - p.w / 2, p.y - p.s * .55, p.s, c); if (i % 2 === 0) loop(ctx, p.x, p.y, p.w / 2 + 22, p.s * .95, tint, 3, r() * 9); });
     wipe(ctx, w, h, lecture.cards ? .92 * lecture.due / lecture.cards : 0);
-  });
+  }, how);
 }
 
 /* ---------- headings written in chalk ---------- */
@@ -214,24 +258,30 @@ export function chalk(el, { slow = true } = {}) {
   canvas.setAttribute('aria-hidden', 'true');
   el.replaceChildren(words, canvas);
   el.classList.add('chalked');
-  let part = slow && !calm() ? 0 : 1, wide = 0;
+  let waiting = slow && !calm(), wide = 0, stop = null;
   const draw = () => {
     const style = getComputedStyle(el), size = parseFloat(style.fontSize), w = el.clientWidth, dpr = Math.min(devicePixelRatio || 1, 2);
     if (!w) return;
-    const l = layout(text, size, w - size * .2, { lead: 1.12, align: style.textAlign }), total = l.words.length;
+    stop?.(); stop = null;
+    const l = layout(text, size, w - size * .2, { lead: 1.12, align: style.textAlign });
     canvas.width = w * dpr; canvas.height = l.height * dpr; canvas.style.height = `${l.height}px`;
-    const ctx = canvas.getContext('2d');
-    ctx.scale(dpr, dpr);
-    l.words.forEach((p, i) => { const k = Math.min(1, part * total - i); if (k > 0) write(ctx, { ...p, x: p.x + size * .08 }, style.color, k, 1.08); });
+    const paint = ctx => { ctx.scale(dpr, dpr); for (const p of l.words) write(ctx, { ...p, x: p.x + size * .08 }, style.color, 1, 1.08); };
+    if (!waiting) { paint(canvas.getContext('2d')); return; }
+    return () => {
+      const done = document.createElement('canvas');
+      done.width = canvas.width; done.height = canvas.height;
+      const strokes = noted(() => paint(done.getContext('2d')));
+      stop = reveal(canvas.getContext('2d'), dpr, done, strokes, 350 + text.length * 26, size > 40);
+    };
   };
-  new ResizeObserver(() => { if (el.clientWidth !== wide) { wide = el.clientWidth; draw(); } }).observe(el);
-  if (part < 1) new IntersectionObserver((e, self) => {
+  let begin = null;
+  new ResizeObserver(() => { if (el.clientWidth !== wide) { wide = el.clientWidth; begin = draw(); } }).observe(el);
+  if (waiting) new IntersectionObserver((e, self) => {
     if (!e.some(x => x.isIntersecting)) return;
     self.disconnect();
-    const start = performance.now(), time = 350 + text.length * 26;
-    const step = now => { part = Math.min(1, Math.max(0, (now - start) / time)); draw(); if (part < 1) requestAnimationFrame(step); };
-    requestAnimationFrame(step);
-    setTimeout(() => { if (part < 1) { part = 1; draw(); } }, time + 600); // a tab in the background doesn't get frames
+    begin ??= draw();
+    waiting = false;
+    begin?.();
   }, { threshold: .3 }).observe(el);
   return el;
 }

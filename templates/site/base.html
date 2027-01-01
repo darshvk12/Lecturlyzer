@@ -11,7 +11,12 @@
 <link rel="stylesheet" href="/static/css/base.css">
 <link rel="stylesheet" href="/static/css/study.css">
 <link rel="stylesheet" href="/static/css/site.css">
-<script type="module" src="/static/js/site.js"></script>
+<link rel="modulepreload" href="/static/js/lib.js">
+<link rel="modulepreload" href="/static/js/icons.js">
+<link rel="modulepreload" href="/static/js/chalk.js">
+<link rel="modulepreload" href="/static/js/drawings.js">
+<link rel="modulepreload" href="/static/js/motion.js">
+<script type="module" src="/static/js/site.js" blocking="render"></script>
 </head>
 <body{% if hosted %} data-hosted{% endif %} class="{% block body %}inner{% endblock %}">
 <a class="skip" href="#main">Skip to content</a>

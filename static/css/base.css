@@ -33,7 +33,7 @@ a { color: inherit; }
 /* a board in its wooden frame */
 .framed { display: block; padding: 11px; background: var(--beech); border-radius: 3px; box-shadow: inset 0 0 0 1px #00000024, inset 0 0 0 10px #ffffff12, 0 2px 3px #2a332e4d, 0 18px 30px -14px #2a332e80; } .framed > canvas { display: block; width: 100%; box-shadow: 0 0 0 1px #0000004d, inset 0 0 20px #0006; background: #25493d; }
 
-.btn { display: inline-flex; align-items: center; justify-content: center; gap: 10px; min-height: 50px; padding: 0 24px; border-radius: var(--r); font-weight: 620; text-decoration: none; white-space: nowrap; transition: background-color .15s, box-shadow .15s; }
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: 10px; min-height: 50px; padding: 0 24px; border-radius: var(--r); font-weight: 620; text-decoration: none; white-space: nowrap; transition: background-color .15s, box-shadow .15s, scale .2s cubic-bezier(.3, 1.8, .5, 1); } .btn:active:enabled, a.btn:active { scale: .96; } .btn .ico { transition: transform .3s cubic-bezier(.3, 1.8, .5, 1); } .btn:hover .ico { transform: scale(1.18) rotate(-6deg); }
 .btn.main { background: var(--go); color: var(--go-ink); } .btn.main:hover:enabled, a.btn.main:hover { background: var(--go-hover); }
 .btn.line { box-shadow: inset 0 0 0 2px var(--ink); } .btn.line:hover { background: var(--hover); }
 .btn.danger { color: var(--bad); box-shadow: inset 0 0 0 2px var(--bad); } .btn.danger:hover { background: var(--bad); color: var(--paper); }
@@ -72,5 +72,33 @@ mark { background: var(--mark); color: inherit; border-radius: 2px; }
 progress { appearance: none; width: 100%; height: 8px; border: 0; border-radius: 4px; background: #ffffff33; overflow: hidden; } progress::-webkit-progress-bar { background: #ffffff33; } progress::-webkit-progress-value { background: var(--yellow); } progress::-moz-progress-bar { background: var(--yellow); }
 
 #toast { position: fixed; left: 50%; bottom: 130px; transform: translate(-50%, 20px); background: #18231f; color: #fff; padding: 14px 22px; border-radius: var(--r); font-weight: 600; width: max-content; max-width: min(480px, 92vw); opacity: 0; pointer-events: none; transition: .2s; z-index: 80; box-shadow: 0 10px 40px #0006; } #toast.show { opacity: 1; transform: translate(-50%, 0); }
+/* ---------- motion ---------- */
+/* headings wait for the chalk, but not for ever */
+@media (scripting: enabled) { [data-chalk]:not(.chalked) { animation: patience 4s step-end; } } @keyframes patience { from { visibility: hidden; } }
+/* a stick of chalk that follows the writing. Its tip is the top left corner. */
+.stick { position: absolute; z-index: 2; left: 0; top: 0; width: 44px; height: 11px; margin: -3px 0 0; border-radius: 3px 5px 5px 3px; background: linear-gradient(#fff, #e3e1d2 70%, #bdbbab); box-shadow: 4px 7px 7px #0007; transform-origin: 0 50%; pointer-events: none; rotate: 0deg; } .framed { position: relative; }
+.wait:is(.hang, .lay, .rise) { opacity: 0; }
+.now.hang { transform-origin: 50% -30px; animation: hang 1.15s var(--wait, 0ms) cubic-bezier(.35, .1, .4, 1) backwards; }
+.now.lay { animation: lay .7s var(--wait, 0ms) cubic-bezier(.2, .9, .3, 1) backwards; } .now.rise { animation: rise .6s var(--wait, 0ms) cubic-bezier(.2, .8, .3, 1) backwards; }
+@keyframes hang { 0% { opacity: 0; transform: translateY(-34px) rotate(-3.4deg); } 26% { opacity: 1; transform: rotate(2.2deg); } 48% { transform: rotate(-1.3deg); } 68% { transform: rotate(.7deg); } 85% { transform: rotate(-.3deg); } }
+@keyframes lay { from { opacity: 0; transform: translateY(46px) rotate(2.4deg); } } @keyframes rise { from { opacity: 0; transform: translateY(22px); } } @keyframes drop { from { opacity: 0; transform: translateY(-14px) scale(.97); } } @keyframes pop { from { opacity: 0; transform: scale(0); } 65% { transform: scale(1.3); } } @keyframes fade { from { opacity: 0; } }
+.bar nav a:not(.btn) { position: relative; transition: background-color .15s; } .bar nav a:not(.btn, [aria-current])::after { content: ''; position: absolute; left: 13px; right: 13px; bottom: 6px; height: 2.5px; border-radius: 2px; background: var(--green); transform: scaleX(0); transform-origin: 0 50%; transition: transform .28s cubic-bezier(.3, .8, .3, 1); } .bar nav a:not(.btn, [aria-current]):hover::after { transform: none; }
+.brand img { transition: transform .4s cubic-bezier(.3, 2.2, .5, 1); } .brand:hover img { transform: rotate(-9deg) scale(1.08); }
+.src, .link, .options button, .suggest .link, .terms button, .tabs button { transition: background-color .18s, color .18s, box-shadow .18s, text-decoration-color .18s, scale .2s; } :is(.src, .suggest .link, .terms button, .options button:enabled):active { scale: .96; }
+.menu[open] > div, .bar nav.open { animation: drop .24s cubic-bezier(.2, .9, .3, 1.1); transform-origin: 80% 0; } dialog[open] { animation: lay .42s cubic-bezier(.2, .9, .3, 1); } dialog[open]::backdrop { animation: fade .3s; }
+.flash { animation: deal .5s cubic-bezier(.2, .9, .3, 1.05); } @keyframes deal { from { opacity: 0; transform: translateY(40px) rotate(-3deg) scale(.94); } }
+.options button:enabled { animation: rise .4s backwards; } .options button:nth-child(2) { animation-delay: 60ms; } .options button:nth-child(3) { animation-delay: 120ms; } .options button:nth-child(4) { animation-delay: 180ms; }
+.options .right { animation: right .5s; } .options .wrong { animation: shake .42s; } @keyframes right { 40% { transform: scale(1.025); } } @keyframes shake { 20%, 60% { transform: translateX(-7px); } 40%, 80% { transform: translateX(7px); } }
+progress::-webkit-progress-value { transition: inline-size .6s cubic-bezier(.3, .8, .3, 1); }
+/* Between pages the rail stays put, the board that was there slides up, and the next one follows it. */
+@view-transition { navigation: auto; }
+@media (prefers-reduced-motion: reduce) { @view-transition { navigation: none; } }
+@media (prefers-reduced-motion: no-preference) {
+  .bar { view-transition-name: rail; } .bar nav:not(.places) [aria-current] { view-transition-name: here; }
+  ::view-transition-group(rail) { z-index: 5; } ::view-transition-group(here) { z-index: 6; animation-duration: .5s; }
+  ::view-transition-old(root), ::view-transition-new(root) { animation: .62s cubic-bezier(.62, 0, .2, 1) both; mix-blend-mode: normal; } ::view-transition-old(root) { animation-name: up-away; } ::view-transition-new(root) { animation-name: up-into; }
+}
+@keyframes up-away { to { transform: translateY(-100%); } } @keyframes up-into { from { transform: translateY(100%); } }
+@media print { .wait { opacity: 1 !important; } .stick { display: none; } }
 @media (max-width: 640px) { :root { --top: 64px; } .card > span { padding: 26px 24px; min-height: 320px; border-width: 11px; } }
 @media (prefers-reduced-motion: reduce) { *, ::before, ::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; } }

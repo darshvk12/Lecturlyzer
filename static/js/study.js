@@ -2,6 +2,7 @@
 import { h, api, toast, clock, cap, plural, icon } from './lib.js';
 import { Player } from './player.js';
 import { INKS, chalk } from './chalk.js';
+import { slide } from './motion.js';
 import { cardDeck } from './cards.js';
 
 export function study(root, lecture, { demo = false, prefs = {}, heading = null } = {}) {
@@ -250,8 +251,10 @@ export function study(root, lecture, { demo = false, prefs = {}, heading = null 
     next.click(); next.focus();
   } }, name, id === 'cards' ? badge : null)));
   function open(id) {
+    const was = tabs.querySelector('[aria-selected=true]');
     layout.dataset.tab = id;
     for (const b of tabs.children) { b.setAttribute('aria-selected', b.dataset.tab === id); b.tabIndex = b.dataset.tab === id ? 0 : -1; }
+    slide(was, tabs.querySelector(`[data-tab=${id}]`), '::after');
     tabs.scrollTo({ left: tabs.querySelector(`[data-tab=${id}]`).offsetLeft - tabs.offsetLeft - 50, behavior: 'smooth' });
     const target = TABS.find(t => t[0] === id)[2];
     if (target) panel.replaceChildren(target);

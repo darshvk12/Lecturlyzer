@@ -1,6 +1,7 @@
 import { h, api, toast, fillIcons } from './lib.js';
 import { chalk } from './chalk.js';
 import { sketches } from './drawings.js';
+import { enter } from './motion.js';
 
 const $ = (q, from = document) => from.querySelector(q), $$ = (q, from = document) => [...from.querySelectorAll(q)];
 const sample = () => fetch('/static/sample/demo.json').then(r => { if (!r.ok) throw new Error('The sample lecture didn’t load. Reload the page to try again.'); return r.json(); });
@@ -8,6 +9,7 @@ fillIcons();
 $('#site-menu').addEventListener('click', e => e.currentTarget.setAttribute('aria-expanded', $('#site-nav').classList.toggle('open')));
 for (const el of $$('[data-chalk]')) chalk(el);
 sketches();
+enter(document);
 if ($('#demo')) Promise.all([sample(), import('./study.js')]).then(([lecture, { study }]) => study($('#demo'), lecture, { demo: true })).catch(error => { $('#demo').textContent = error.message; });
 if ($('#hall')) import('./home.js').then(({ home }) => home(sample));
 

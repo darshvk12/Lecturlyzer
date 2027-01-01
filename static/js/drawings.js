@@ -42,5 +42,5 @@ const SKETCHES = {
   lost(c) { say(c, 'This page', 90, 70, 74, CHALK); say(c, 'was here a minute ago', 90, 180, 56, Y); line(c, [[90, 270], [540, 262]], P, 5); wipe(c, 640, 400, .62); },
 };
 export function sketches(from = document) {
-  for (const canvas of from.querySelectorAll('[data-sketch]')) board(canvas, 640, 400, SKETCHES[canvas.dataset.sketch]);
+  for (const canvas of from.querySelectorAll('[data-sketch]')) board(canvas, 640, 400, SKETCHES[canvas.dataset.sketch], { time: 2200, stick: true });
 }
