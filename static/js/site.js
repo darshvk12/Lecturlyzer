@@ -1,4 +1,4 @@
-import { h, api, toast, fillIcons } from './lib.js';
+import { h, api, toast, copyText, fillIcons } from './lib.js';
 import { chalk } from './chalk.js';
 import { sketches } from './drawings.js';
 import { enter } from './motion.js';
@@ -24,9 +24,10 @@ form?.addEventListener('submit', async e => {
     const next = new URLSearchParams(location.search).get('next') || '';
     const target = /^\/app(\/[\w/-]*)?$/.test(next) ? next : '/app';
     if (!data?.recovery) { location.href = target; return; }
-    const copy = h('button', { class: 'btn line', onclick: async () => { try { await navigator.clipboard.writeText(data.recovery); toast('Copied'); } catch { toast('Copying isn’t available here. Select the code instead.'); } } }, 'Copy code');
+    const code = h('p', { class: 'code' }, data.recovery);
+    const copy = h('button', { class: 'btn line', onclick: async () => toast(await copyText(code) ? 'Copied' : 'Your browser blocked copying. The code is selected, so press Ctrl+C (or Cmd+C).') }, 'Copy code');
     const title = h('h1', { tabindex: -1 }, 'Save your recovery code');
-    $('.entry-form').replaceChildren(title, h('p', {}, 'If you forget your password, this is the only way back in. It won’t be shown again.'), h('p', { class: 'code' }, data.recovery),
+    $('.entry-form').replaceChildren(title, h('p', {}, 'If you forget your password, this is the only way back in. It won’t be shown again.'), code,
       h('div', { class: 'row' }, h('a', { class: 'btn main', href: target }, 'I’ve saved it'), copy));
     title.focus();
   } catch (error) { problem.textContent = error.message; button.disabled = false; }

@@ -87,3 +87,10 @@ export function toast(message, time = 5000) {
   clearTimeout(timer);
   timer = setTimeout(() => el.classList.remove('show'), time);
 }
+
+// Copies what an element says. Some browsers refuse the clipboard, so the text is also selected and copied the older way.
+export async function copyText(el) {
+  try { await navigator.clipboard.writeText(el.textContent); return true; } catch { /* refused: try the older way */ }
+  getSelection().selectAllChildren(el);
+  try { return document.execCommand('copy'); } catch { return false; }
+}
