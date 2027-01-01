@@ -1,9 +1,8 @@
 {% extends 'site/base.html' %}
 {% block title %}Help | Lecturyzer{% endblock %}
-{% block look %}hour=.34;tilt=1.2;dist=20;offX=.4;offY=.1{% endblock %}
 {% block main %}
 {% macro q(question) %}<details><summary>{{ question }}</summary><div>{{ caller() }}</div></details>{% endmacro %}
-<header class="vista"><h1>Help</h1><div class="help-search"><label class="sr" for="help-q">Search the help pages</label><input type="search" id="help-q" placeholder="Search, for example: captions"></div></header>
+<header class="vista slate"><h1 data-chalk>Help</h1><div class="help-search"><label class="sr" for="help-q">Search the help pages</label><input type="search" id="help-q" placeholder="Search, for example: captions"></div></header>
 <div class="sheet"><div class="wrap help">
 <p class="lede" id="help-none" hidden>No answer matches that. <a class="link" href="/contact">Ask us directly</a>.</p>
 <section><h2>Adding lectures</h2>

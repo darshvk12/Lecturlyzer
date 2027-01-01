@@ -1,25 +1,13 @@
 import { HOSTED, h, api, upload, toast, duration, clock, plural, day, cap, icon, fillIcons } from './lib.js';
-import { study } from './study.js';
 import { cardDeck } from './cards.js';
 import { record } from './recorder.js';
-import { Sound } from './world.js';
-import { Backdrop } from './flight.js';
-import { lectureCover, lectureSound, faded, sceneCover, sampleSound } from './covers.js';
+import { Writer } from './script.js';
+import { chalk, lectureBoard } from './chalk.js';
 
 const root = document.getElementById('view');
 const MOST = HOSTED ? 25 : 500; // MB
 let me, leave = null, visit = 0;
 
-// One galaxy hangs behind the whole app. Every place looks at it from somewhere else.
-const VIEWS = {
-  home: { hour: 0, tilt: .8, dist: 17, offX: .32, offY: .1 }, library: { hour: .34, tilt: .3, dist: 22, offX: .3, offY: .5 }, add: { hour: .1, tilt: .9, dist: 17, offX: .36, offY: 0, rise: .3 },
-  review: { hour: .62, tilt: 1.35, dist: 19, offX: 0, offY: 0 }, planner: { hour: .8, tilt: .5, dist: 21, offX: .4, offY: .4 }, search: { hour: 1, tilt: .16, dist: 16, offX: .1, offY: .1 }, settings: { hour: .34, tilt: 1.1, dist: 24, offX: .5, offY: .45 },
-};
-const REST = { rise: 1, glow: 0, dive: 0, dim: 1, rest: 1, gas: .5, names: 0 };
-const scene = new Backdrop({ look: { ...REST, ...VIEWS.home } });
-document.getElementById('backdrop').append(scene.view);
-let home = null;
-sampleSound().then(sound => { home = sound; scene.sound ??= sound; scene.at = 20; scene.draw(); }).catch(error => console.warn(error));
 fillIcons();
 
 const ROUTES = [
@@ -37,10 +25,6 @@ async function route() {
   for (const a of document.querySelectorAll('[data-section]')) a.dataset.section === section ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current');
   document.getElementById('account').open = false;
   document.body.classList.remove('in-lecture');
-  scene.follow = null;
-  if (section !== 'home' && scene.sound !== home) { scene.sound = home; scene.at = 20; }
-  scene.aim({ ...REST, ...VIEWS[section] ?? VIEWS.settings }, mine === 1);
-  scene.surge(9);
   scrollTo(0, 0);
   try {
     if (!me) {
@@ -56,12 +40,12 @@ async function route() {
   }
 }
 function page(title, actions, ...content) { frame(title, actions, null, content); }
-// The title and `front` stand in space; everything else is on the plain night below.
+// The title and `front` are on the board; everything else is on the wall below it.
 function frame(title, actions, front, content) {
   document.title = `${title} | Lecturyzer`;
   root.className = '';
   content = [content].flat(3).filter(Boolean);
-  root.replaceChildren(h('header', { class: 'page-head' }, h('h1', {}, title), actions ? h('div', { class: 'row' }, actions) : null), ...(front ? [front].flat() : []), ...(content.length ? [h('div', { class: 'sheet' }, h('div', { class: 'inner' }, content))] : []));
+  root.replaceChildren(h('div', { class: `head slate ${content.length ? '' : 'whole'}` }, h('div', { class: 'inner' }, h('header', { class: 'page-head' }, chalk(h('h1', {}, title)), actions ? h('div', { class: 'row' }, actions) : null), front)), ...(content.length ? [h('div', { class: 'sheet' }, h('div', { class: 'inner' }, content))] : []));
 }
 function missing() { page('This page doesn’t exist', null, h('a', { class: 'btn main', href: '/app' }, 'Go to your desk')); }
 
@@ -84,8 +68,8 @@ const courseName = (courses, id) => courses.find(c => c.id === id)?.name;
 function lectureWall(lectures, courses) {
   return h('ul', { class: 'wall' }, lectures.map(l => {
     const cover = h('canvas', { 'aria-hidden': 'true' }), course = courseName(courses, l.course_id);
-    lectureCover(cover, l);
-    return h('li', {}, h('a', { href: `/app/lecture/${l.id}`, class: working(l) ? 'busy' : '' }, cover,
+    lectureBoard(cover, l);
+    return h('li', {}, h('a', { href: `/app/lecture/${l.id}`, class: working(l) ? 'busy' : '' }, h('span', { class: 'framed' }, cover),
       l.status === 'ready' ? (l.due ? h('span', { class: 'due' }, `${l.due} to review`) : null) : h('span', { class: `due ${l.status === 'failed' ? 'bad' : ''}` }, l.status === 'transcribing' ? `Listening, ${Math.round(l.progress * 100)}%` : STATE[l.status]),
       h('span', { class: 'plate' }, h('strong', {}, l.title), h('span', {}, l.status === 'failed' ? l.error : l.terms.length ? l.terms.map(cap).join(', ') : ''),
         h('small', {}, h('span', {}, duration(l.duration)), h('span', {}, new Date(l.created * 1000).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })), course ? h('span', {}, course) : null))));
@@ -111,7 +95,7 @@ function forecastChart(days) {
   const top = Math.max(1, ...days.map(d => d.cards)), label = h('p', { class: 'chart-label', 'aria-hidden': 'true' });
   const rest = () => { label.textContent = 'Point at a day to see how many cards return'; };
   rest();
-  return h('figure', { class: 'forecast' }, h('figcaption', {}, 'Cards returning over the next two weeks'),
+  return h('figure', { class: 'forecast slate' }, h('figcaption', {}, 'Cards returning over the next two weeks'),
     h('div', { class: 'bars', 'aria-hidden': 'true', onpointerleave: rest }, days.map((d, i) => h('div', { onpointerenter: () => { label.textContent = `${i ? day(d.date) : 'Today'}: ${plural(d.cards, 'card')}`; } },
       d.cards === top && d.cards ? h('b', {}, d.cards) : null, h('i', { style: { height: `${d.cards / top * 100}%` } }), h('span', {}, i ? new Date(`${d.date}T12:00`).getDate() : 'Today')))), label,
     h('table', { class: 'sr' }, h('caption', {}, 'Cards returning each day'), h('tbody', {}, days.map(d => h('tr', {}, h('th', { scope: 'row' }, day(d.date)), h('td', {}, d.cards))))));
@@ -123,27 +107,25 @@ async function dashboard(_, current) {
   const { lectures, courses, week } = data, due = lectures.reduce((n, l) => n + l.due, 0);
   const title = `${hello}, ${me.name.split(' ')[0]}`;
   if (!lectures.length) {
-    scene.aim({ rise: .3 });
-    frame(title, null, h('section', { class: 'slab start' }, h('h2', {}, 'Your sky is empty'), h('p', {}, 'Each lecture you add becomes a galaxy. Add a recording, or use a four-minute sample about why we forget to see how it all fits together.'),
+    frame(title, null, h('section', { class: 'start' }, h('h2', {}, 'Your boards are clean'), h('p', {}, 'Each lecture you add gets a board of its own. Add a recording, or use a four-minute sample about why we forget to see how it all fits together.'),
       h('div', { class: 'row' }, h('a', { class: 'btn main', href: '/app/add' }, 'Add a lecture'), sampleButton('line'))), []);
     return;
   }
   const resume = lectures.filter(l => l.status === 'ready').sort((a, b) => (b.opened || 0) - (a.opened || 0))[0];
   let place = null;
   if (resume) {
-    // The galaxy behind the desk is the lecture you last opened, as bright as you remember it.
-    lectureSound(resume).then(sound => { if (sound && current()) { scene.sound = sound; scene.aim({ dim: faded(resume.due, resume.cards) }); } }).catch(error => console.warn(error));
-    place = h('a', { class: 'resume', href: `/app/lecture/${resume.id}` }, h('span', { class: 'go' }, icon('play')), h('span', { class: 'plate' }, h('span', {}, resume.position > 5 ? `Carry on from ${clock(resume.position)}` : 'Fly into it'), h('strong', {}, resume.title),
+    const cover = h('canvas', { 'aria-hidden': 'true' });
+    lectureBoard(cover, resume);
+    place = h('a', { class: 'resume', href: `/app/lecture/${resume.id}` }, h('span', { class: 'framed' }, cover), h('span', { class: 'go' }, icon('play')), h('span', { class: 'plate' }, h('span', {}, resume.position > 5 ? `Carry on from ${clock(resume.position)}` : 'Start this lecture'), h('strong', {}, resume.title),
       h('progress', { max: resume.duration, value: resume.position, 'aria-label': 'Listened' })));
   }
-  frame(title, null, h('div', { class: 'desk' }, h('section', { class: 'today' }, h('h2', {}, due ? `${plural(due, 'card is', 'cards are')} fading` : 'Everything you know is lit'),
-    h('p', {}, week.answered ? `In the last 7 days you answered ${plural(week.answered, 'card')} and knew ${week.knew === week.answered ? (week.answered === 1 ? 'it' : 'all of them') : `${week.knew} of them`}.` : due ? 'Review them and the lecture lights up again. Cards you know come back later and later.' : 'New cards arrive with your next lecture.'),
+  frame(title, null, h('div', { class: 'desk' }, h('section', { class: 'today' }, h('h2', {}, due ? `${plural(due, 'card is', 'cards are')} fading` : 'Nothing is fading today'),
+    h('p', {}, week.answered ? `In the last 7 days you answered ${plural(week.answered, 'card')} and knew ${week.knew === week.answered ? (week.answered === 1 ? 'it' : 'all of them') : `${week.knew} of them`}.` : due ? 'Review them and the chalk comes back. Cards you know come back later and later.' : 'New cards arrive with your next lecture.'),
     due ? h('a', { class: 'btn main', href: '/app/review' }, 'Start reviewing') : null), place), [
-    forecastChart(data.forecast),
     h('section', {}, h('div', { class: 'block-head' }, h('h2', {}, 'Your lectures'), h('a', { class: 'link', href: '/app/library' }, 'See the whole library')), lectureWall(lectures.slice(0, 6), courses)),
-    h('section', { class: 'block coming' }, h('h2', {}, 'Coming up'), data.sessions.length
+    h('div', { class: 'block ahead' }, forecastChart(data.forecast), h('section', { class: 'coming slab' }, h('h2', {}, 'Coming up'), data.sessions.length
       ? h('ol', {}, data.sessions.map(s => h('li', {}, h('time', { datetime: s.date, class: s.missed ? 'problem' : '' }, s.missed ? 'Overdue' : day(s.date)), h('a', { href: `/app/lecture/${s.lecture_id}` }, s.title), h('small', {}, `${s.pass}, ${s.course}`))))
-      : h('p', { class: 'soft' }, 'Give a course an exam date and your study sessions appear here. ', h('a', { class: 'link', href: '/app/planner' }, 'Open the planner')))]);
+      : h('p', { class: 'soft' }, 'Give a course an exam date and your study sessions appear here. ', h('a', { class: 'link', href: '/app/planner' }, 'Open the planner'))))]);
   return refreshWhileWorking(lectures, current);
 }
 
@@ -221,14 +203,14 @@ async function addPage(_, current) {
     if (file && !title.value) title.value = file.name.replace(/\.[^.]+$/, '').replace(/[_\s]+/g, ' ').slice(0, 120);
     zone.replaceChildren(...(file ? [h('p', { class: 'chosen' }, h('strong', {}, file.name), ` ${(file.size / 1048576).toFixed(1)} MB`), h('button', { class: 'btn line small', type: 'button', onclick: () => { title.value = ''; choose(null); } }, 'Choose something else')]
       : [h('h2', {}, 'Drop a recording here'), h('p', {}, `MP3, M4A, WAV, FLAC, OGG, AAC, or video such as MP4. Up to ${HOSTED ? '25 MB and 30 minutes' : '500 MB and 6 hours'}.`),
-        h('div', { class: 'row' }, h('button', { class: 'btn main', type: 'button', onclick: () => picker.click() }, icon('upload'), 'Choose a file'), h('button', { class: 'btn line', type: 'button', onclick: async () => { stop = await record(zone, scene, choose); } }, icon('mic'), 'Record now'))]));
+        h('div', { class: 'row' }, h('button', { class: 'btn main', type: 'button', onclick: () => picker.click() }, icon('upload'), 'Choose a file'), h('button', { class: 'btn line', type: 'button', onclick: async () => { stop = await record(zone, choose); } }, icon('mic'), 'Record now'))]));
   }
-  const form = h('form', { class: 'add slab', onsubmit: async e => {
+  const form = h('form', { class: 'add', onsubmit: async e => {
     e.preventDefault();
     if (!file || sending) return;
     sending = submit.disabled = true;
     try {
-      const lecture = await upload(file, { title: title.value, course_id: course.value }, p => { if (scene.sound === home) scene.aim({ rise: .3 + p * .5 }); status.textContent = p < 1 ? `Uploading, ${Math.round(p * 100)}%` : 'Saving'; });
+      const lecture = await upload(file, { title: title.value, course_id: course.value }, p => { status.textContent = p < 1 ? `Uploading, ${Math.round(p * 100)}%` : 'Saving'; });
       if (current()) go(`/app/lecture/${lecture.id}`); else toast('Lecture added');
     } catch (error) { toast(error.message); status.textContent = ''; submit.disabled = false; } finally { sending = false; }
   } }, zone, picker, h('div', { class: 'two' }, h('div', { class: 'field' }, h('label', { for: 'l-title' }, 'Title'), title), h('div', { class: 'field' }, h('label', { for: 'l-course' }, 'Course'), course)), h('div', { class: 'row' }, submit, status));
@@ -267,26 +249,15 @@ async function lecturePage(id, current) {
   const outside = e => { if (!menu.contains(e.target)) menu.open = false; };
   document.addEventListener('click', outside);
   const heading = h('header', { class: 'lecture-head' }, title, h('div', { class: 'row' }, course, menu));
+  const { study } = await import('./study.js');
+  if (!current()) return;
   const close = study(root, lecture, { prefs: me.prefs, heading });
   return () => { document.removeEventListener('click', outside); close(); };
 }
 function processing(lecture, remove, current) {
-  const headline = h('h2', { role: 'status' }), detail = h('p', {}), words = h('p', { class: 'stream', 'aria-label': 'Live transcript' }), bar = h('progress', { max: 1, value: lecture.progress, 'aria-label': 'Progress' }), actions = h('div', { class: 'row' });
-  root.replaceChildren(h('section', { class: 'processing' }, h('h1', {}, lecture.title), h('div', { class: 'stream-window' }, words), h('div', { class: 'proc-foot' }, h('div', {}, headline, detail), actions, bar)));
-  // The galaxy gathers out of loose stars, and lights up as far as the lecture has been heard.
-  let heard = 0, long = lecture.duration, loading = false;
-  scene.aim({ rise: .3, rest: .3, tilt: .9, dist: 17, offX: .32, offY: .05 });
-  scene.follow = dt => scene.sound === home ? scene.at + dt * .5 : scene.at + (heard * (long || 0) - scene.at) * (1 - Math.exp(-dt * .8));
-  async function scenery() {
-    if (loading || scene.sound !== home) return;
-    loading = true;
-    try { const sound = await Sound.load(`/api/lectures/${lecture.id}/spectrogram`); if (!stopped) { scene.sound = sound; scene.at = 0; scene.aim({ rest: .1, glow: 1 }); } } catch { /* not drawn yet: ask again on the next tick */ } finally { loading = false; }
-  }
-  let after = -1, stopped = false, timer, queue = [], first = null;
-  const drip = setInterval(() => {
-    for (const w of queue.splice(0, queue.length ? Math.ceil(queue.length / 24) : 0)) words.append(h('span', {}, w + ' '));
-    while (words.childElementCount > 26) words.firstChild.remove();
-  }, 110);
+  const headline = h('h2', { role: 'status' }), detail = h('p', {}), canvas = h('canvas', { role: 'img', 'aria-label': 'The transcript, written on a board as it is heard' }), words = new Writer(canvas, lecture.title), bar = h('progress', { max: 1, value: lecture.progress, 'aria-label': 'Progress' }), actions = h('div', { class: 'row' });
+  root.replaceChildren(h('section', { class: 'processing' }, h('h1', { class: 'sr' }, lecture.title), h('div', { class: 'framed' }, canvas), h('div', { class: 'proc-foot' }, h('div', {}, headline, detail), actions, bar)));
+  let after = -1, stopped = false, timer, first = null;
   async function tick() {
     let s;
     try { s = await api(`/lectures/${lecture.id}/progress?after=${after}`); } catch (error) {
@@ -297,12 +268,9 @@ function processing(lecture, remove, current) {
       return;
     }
     if (stopped) return;
-    for (const c of s.chunks) { queue.push(...c.words.map(w => w[0])); after = c.i; }
+    for (const c of s.chunks) { words.add(c.words.map(w => w[0])); after = c.i; }
     if (s.status === 'ready') { headline.textContent = 'Ready'; timer = setTimeout(() => current() && route(), 500); return; }
-    bar.value = heard = s.progress;
-    long = s.duration || long;
-    if (s.duration) scenery();
-    scene.aim({ hour: .95 * s.progress, rise: .3 + .7 * Math.sqrt(s.progress) });
+    bar.value = s.progress;
     headline.textContent = s.status === 'transcribing' ? `Listening, ${Math.round(s.progress * 100)}%` : s.status === 'queued' && s.waiting ? 'Waiting for another lecture to finish' : s.status === 'failed' ? 'This lecture couldn’t be processed' : STATE[s.status];
     if (s.status === 'transcribing') {
       first ??= { at: Date.now(), p: s.progress };
@@ -317,7 +285,7 @@ function processing(lecture, remove, current) {
     timer = setTimeout(tick, 900);
   }
   tick();
-  return () => { stopped = true; clearTimeout(timer); clearInterval(drip); };
+  return () => { stopped = true; clearTimeout(timer); words.stop(); };
 }
 
 /* ---------- review ---------- */
@@ -327,11 +295,11 @@ async function reviewPage(_, current) {
   if (!current()) return;
   const size = me.prefs.session || due.length, deck = due.slice(0, size), box = h('div', { class: 'practice session' }), audio = new Audio();
   const pick = h('select', { 'aria-label': 'Course to review', onchange: () => go(`/app/review${pick.value ? `?course=${pick.value}` : ''}`) }, h('option', { value: '' }, 'All courses, mixed'), courses.map(c => h('option', { value: c.id, selected: c.id === courseId }, c.name)));
-  frame('Review', courses.length ? pick : null, box, []);
-  if (deck.length) scene.aim({ dim: .4 });
+  const meter = h('progress', { max: 1, value: 0, 'aria-label': 'Cards known', hidden: !deck.length });
+  frame('Review', courses.length ? pick : null, [box, meter], []);
   const run = cardDeck(box, deck, {
     label: c => c.lecture,
-    step: (done, knew) => { scene.aim({ dim: .4 + .85 * done, dist: 19 - 5 * done }); if (knew) scene.surge(16); }, // every card you know turns the light back up
+    step: done => { meter.value = done; },
     hear: c => h('span', { class: 'row' }, h('button', { class: 'src', onclick: () => { audio.src = `/api/lectures/${c.lecture_id}/audio#t=${c.at}`; audio.currentTime = c.at; audio.play().catch(e => e.name !== 'AbortError' && toast('The recording couldn’t be played.')); clearTimeout(audio.stop); audio.stop = setTimeout(() => audio.pause(), 12000); } }, `Hear it at ${clock(c.at)}`), h('a', { class: 'link', href: `/app/lecture/${c.lecture_id}?t=${c.at}` }, 'Open lecture')),
     grade: (c, knew) => { audio.pause(); return api(`/lectures/${c.lecture_id}/cards/${c.id}`, { method: 'POST', body: { knew } }); },
     finish: (knew, missed) => knew + missed ? [h('h2', {}, `${plural(knew, 'card')} done`), h('p', {}, missed ? `You missed ${missed} along the way and got there. Those return tomorrow.` : 'No misses. Each of these now waits longer before it returns.'),
@@ -348,7 +316,7 @@ const COMMON = new Set('about does from have help into that their them they this
 async function searchPage(_, current) {
   const q = new URLSearchParams(location.search).get('q') || '', results = h('div', { class: 'results' });
   const field = h('input', { type: 'search', name: 'q', value: q, placeholder: 'Why does sleep help memory?', 'aria-label': 'Search every lecture' });
-  frame('Search every lecture', null, [h('form', { class: 'big-search', onsubmit: e => { e.preventDefault(); if (field.value.trim()) go(`/app/search?q=${encodeURIComponent(field.value.trim())}`); } }, field, h('button', { class: 'btn main' }, 'Search')), results], []);
+  frame('Search every lecture', null, [h('form', { class: 'big-search', onsubmit: e => { e.preventDefault(); if (field.value.trim()) go(`/app/search?q=${encodeURIComponent(field.value.trim())}`); } }, field, h('button', { class: 'btn main' }, 'Search'))], results);
   if (!q) { results.replaceChildren(h('p', { class: 'lede' }, 'Search by meaning as well as by word. A question works as well as a phrase, and every result opens at the second it was said.')); field.focus(); return; }
   results.replaceChildren(h('p', { class: 'soft' }, 'Searching'));
   const data = await api(`/search?q=${encodeURIComponent(q)}`);
@@ -390,9 +358,8 @@ async function plannerPage(_, current) {
   const away = date => Math.round((new Date(`${date}T12:00`) - now) / 864e5);
   page('Planner', actions, h('ul', { class: 'exams' }, exams.map(c => {
     const mine = data.sessions.filter(s => s.course_id === c.id), left = Math.round((new Date(`${c.exam_date}T12:00`) - now) / 864e5);
-    const cover = h('canvas', { 'aria-hidden': 'true' }), first = Math.min(0, ...mine.map(s => away(s.date))), span = Math.max(1, left - first);
-    sceneCover(cover, c.id);
-    return h('li', {}, cover, h('div', { class: 'countdown' }, h('b', {}, left || 'Today'), h('span', {}, left ? `${left === 1 ? 'day' : 'days'} until ${c.name}, ${day(c.exam_date)}` : `is the ${c.name} exam`)),
+    const first = Math.min(0, ...mine.map(s => away(s.date))), span = Math.max(1, left - first);
+    return h('li', { class: 'slate' }, h('div', { class: 'countdown' }, chalk(h('b', {}, left || 'Today')), h('span', {}, left ? `${left === 1 ? 'day' : 'days'} until ${c.name}, ${day(c.exam_date)}` : `is the ${c.name} exam`)),
       h('div', { class: 'exam-plate' }, mine.length ? h('div', { class: 'trail', 'aria-hidden': 'true' }, mine.map(s => h('i', { class: s.done ? 'done' : s.missed ? 'missed' : '', title: `${day(s.date)}: ${s.title}, ${s.pass}`, style: { left: `${(away(s.date) - first) / span * 100}%` } })), h('em', {})) : null, h('p', {}, mine.length ? `${mine.filter(s => s.done).length} of ${mine.length} sessions done` : 'Add lectures to this course to build its plan'), h('button', { class: 'link', onclick: () => editCourse(c) }, 'Change date')));
   })), calendar, h('p', { class: 'soft' }, 'A session counts as done when you review any of that lecture’s flashcards on or after its date.'), others);
 }

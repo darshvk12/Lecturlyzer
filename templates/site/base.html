@@ -4,18 +4,18 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{% block title %}Lecturyzer{% endblock %}</title>
-<meta name="description" content="{% block description %}Lecturyzer turns a lecture recording into a galaxy you can fly through, with notes, flashcards and answers at the second they were said.{% endblock %}">
-<meta name="theme-color" content="#04050a">
+<meta name="description" content="{% block description %}Lecturyzer writes a lecture recording back onto the board as it plays, with notes, flashcards and answers at the second they were said.{% endblock %}">
+<meta name="theme-color" content="#d9b382">
 <link rel="icon" href="/static/favicon.svg">
-<link rel="preload" href="/static/fonts/newsreader.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/static/fonts/instrument.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/static/css/base.css">
 <link rel="stylesheet" href="/static/css/study.css">
 <link rel="stylesheet" href="/static/css/site.css">
 <script type="module" src="/static/js/site.js"></script>
 </head>
-<body{% if hosted %} data-hosted{% endif %} class="{% block body %}inner{% endblock %}" data-look="{% block look %}hour=.34;tilt=.8;dist=18;offX=.32;offY=.08{% endblock %}">
+<body{% if hosted %} data-hosted{% endif %} class="{% block body %}inner{% endblock %}">
 <a class="skip" href="#main">Skip to content</a>
-<header class="bar dark">
+<header class="bar">
   <a class="brand" href="/"><img src="/static/favicon.svg" alt="">Lecturyzer</a>
   <button class="btn line small push" id="site-menu" aria-expanded="false" aria-controls="site-nav">Menu</button>
   <nav id="site-nav" aria-label="Main">
@@ -28,11 +28,10 @@
     </span>
   </nav>
 </header>
-<div id="backdrop"></div>
 <main id="main">{% block main %}{% endblock %}</main>
-<footer class="foot dark">
+<footer class="foot">
   <div class="wrap">
-    <div><a class="brand" href="/"><img src="/static/favicon.svg" alt="">Lecturyzer</a><p>Every lecture is a galaxy. Free and open source.</p></div>
+    <div><a class="brand" href="/"><img src="/static/favicon.svg" alt="">Lecturyzer</a><p>Every lecture, still on the board. Free and open source.</p></div>
     <nav aria-label="Product"><h2>Product</h2><a href="/features">Features</a><a href="/how-it-works">How it works</a><a href="/who-its-for">Who it’s for</a><a href="/demo">Live demo</a></nav>
     <nav aria-label="Support"><h2>Support</h2><a href="/help">Help</a><a href="/contact">Contact</a><a href="https://github.com/darshvk12/Lecturlyzer" rel="noopener">Source code</a></nav>
     <nav aria-label="Project"><h2>Project</h2><a href="/about">About</a><a href="/privacy">Privacy</a><a href="/terms">Terms</a></nav>

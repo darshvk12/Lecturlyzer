@@ -14,7 +14,7 @@ To put a small public copy online for free, see [DEPLOY.md](DEPLOY.md).
 - **Desk**: cards ready to review, what's coming up, and where you left off.
 - **Library and courses**: sort, filter and group lectures.
 - **Add a lecture**: a file up to 500 MB and 6 hours (MP3, M4A, WAV, FLAC, OGG, AAC, WebM, or the audio of MP4, MOV and MKV), or record in the browser. The transcript appears live, and work resumes if the app is closed midway.
-- **The galaxy**: every lecture is a galaxy built from its own spectrogram. Time spirals out from the first word at the core, louder moments burn brighter, pauses are dark gaps, and each chapter has its own colour. Press play and you fly through it as the words are spoken. A lecture dims while its flashcards wait and lights up again as you review. Drawn live with WebGL; without it, or with reduced motion turned on, you get a still view.
+- **The lecture hall**: every lecture plays in a 3D lecture hall. Press play and the lecturer's words are chalked on the board in time with the voice, key terms are underlined, and each chapter slides up a clean board in its own colour. Lectures you are forgetting look half wiped; reviewing their cards writes them back. Without WebGL the same board is shown flat.
 - **Notes, transcript, quiz and questions** for each lecture. Press any line to hear it. Answers name their sources, and it says so when the lecture doesn't cover something.
 - **Corrections**: fix a misheard sentence in place, then rebuild the notes from it.
 - **My notes**: pin a thought to any second.
@@ -53,7 +53,7 @@ Copy `.env.example` to `.env`.
 
 ## Keyboard
 
-Space plays and pauses, left and right skip 5 seconds, `F` flies full screen, `/` jumps to the question box, and on a flipped flashcard `1` is missed and `2` is knew it.
+Space plays and pauses, left and right skip 5 seconds, `F` goes full screen, `/` jumps to the question box, and on a flipped flashcard `1` is missed and `2` is knew it.
 
 ## Good to know
 
@@ -78,10 +78,11 @@ utils/exports.py             Notes, transcript, captions and flashcards as files
 utils/youtube_recommend.py   Further reading
 utils/llm.py                 Optional language model
 utils/store.py               SQLite storage
-static/js/world.js           The galaxy: gas, stars and light drawn from a spectrogram (WebGL2)
-static/js/flight.js          Flying through it: motion, named stars and spoken words
+static/js/chalk.js           The chalk: handwriting strokes, boards and lecture covers
+static/js/hall.js            The lecture hall (three.js)
+static/js/script.js          What goes on the board, and when
+static/js/sound.js           The sound strip on the timeline
 static/js/player.js          The lecture player
-static/js/covers.js          Lecture covers painted from each lecture's sound
 static/js/icons.js           Lucide icons used by the app
 static/js/study.js, app.js   The study page and the other app screens
 static/js/site.js            The public site
@@ -90,7 +91,7 @@ tests/                       python -m pytest
 
 ## Credits
 
-Fonts: Newsreader and Instrument Sans, SIL Open Font License. Icons: Lucide, ISC License. Both licences are in `static/fonts`. The sample lecture was written for this project and read by a synthetic voice trained on the public-domain LJ Speech dataset. Speech model: NVIDIA Parakeet TDT 0.6B v3 (CC BY 4.0).
+Font: Instrument Sans, SIL Open Font License. Icons: Lucide, ISC License. Both licences are in `static/fonts`. 3D: three.js, MIT License (`static/js/THREE-LICENSE.txt`). The chalk handwriting, the wood and the slate were made for this project. The sample lecture was written for this project and read by a synthetic voice trained on the public-domain LJ Speech dataset. Speech model: NVIDIA Parakeet TDT 0.6B v3 (CC BY 4.0).
 
 ## License
 

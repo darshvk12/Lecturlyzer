@@ -5,9 +5,9 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Lecturyzer</title>
 <meta name="robots" content="noindex">
-<meta name="theme-color" content="#04050a">
+<meta name="theme-color" content="#d9b382">
 <link rel="icon" href="/static/favicon.svg">
-<link rel="preload" href="/static/fonts/newsreader.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/static/fonts/instrument.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/static/css/base.css">
 <link rel="stylesheet" href="/static/css/study.css">
 <link rel="stylesheet" href="/static/css/app.css">
@@ -15,7 +15,7 @@
 </head>
 <body{% if hosted %} data-hosted{% endif %}>
 <a class="skip" href="#view">Skip to content</a>
-<header class="bar dark">
+<header class="bar">
   <a class="brand" href="/app"><img src="/static/favicon.svg" alt="">Lecturyzer</a>
   <nav class="places" aria-label="Main">
     <a href="/app" data-section="home" data-icon="desk"><span>Desk</span></a><a href="/app/library" data-section="library" data-icon="library"><span>Library</span></a>
@@ -26,7 +26,6 @@
   <a class="btn main" href="/app/add" data-icon="add"><span>Add a lecture</span></a>
   <details class="menu" id="account"><summary aria-label="Account">{{ user.name[:1] | upper if user else '' }}</summary><div><strong id="who">{{ user.name if user else '' }}</strong><a href="/app/settings" data-section="settings" data-icon="settings">Settings</a><a href="/help" data-icon="help">Help</a><button id="logout" data-icon="logout">Log out</button></div></details>
 </header>
-<div id="backdrop"></div>
 <main id="view" tabindex="-1"></main>
 <div id="toast" role="status"></div>
 <noscript><p>Lecturyzer needs JavaScript to play and search your lectures.</p></noscript>

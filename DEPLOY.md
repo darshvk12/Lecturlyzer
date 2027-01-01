@@ -4,7 +4,7 @@ This suits a portfolio: one or two visitors at a time. None of the four services
 
 | Part | Service | Why |
 | --- | --- | --- |
-| Website | Vercel | Always awake, so the site and its galaxies open straight away |
+| Website | Vercel | Always awake, so the site opens straight away |
 | Server | Render | Runs the Python code. It sleeps after 15 quiet minutes and takes about a minute to wake |
 | Database | Neon (Postgres) | Keeps accounts, notes and recordings, because Render wipes its disk whenever it sleeps |
 | Speech | Groq (Whisper) | The local speech model needs about 1.5 GB of memory; Render's free plan has 512 MB |

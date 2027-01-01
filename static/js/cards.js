@@ -1,5 +1,6 @@
 // A run of flashcards. Missed cards come back a few cards later.
 import { h, toast, plural, calm } from './lib.js';
+import { chalk } from './chalk.js';
 
 export function cardDeck(root, cards, { grade, hear, finish, label, step }) {
   const deck = [...cards], total = new Set(cards.map(c => c.id)).size;
@@ -14,6 +15,7 @@ export function cardDeck(root, cards, { grade, hear, finish, label, step }) {
     flash = h('div', { class: `flash ${deck.length < 2 ? 'last' : ''}` }, card);
     actions = h('div', { class: 'row card-actions' });
     root.replaceChildren(h('p', { class: 'left' }, `${plural(deck.length, 'card')} left`), flash, actions);
+    if (deck[0].front.length < 90) chalk(front.firstChild); // longer questions stay in type, which is easier to read
     buttons();
     if (focus) card.focus({ preventScroll: true });
   }

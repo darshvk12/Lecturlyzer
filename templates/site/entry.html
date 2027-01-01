@@ -1,11 +1,11 @@
 {% extends 'site/base.html' %}
 {% set names = {'login':'Log in','signup':'Create your account','recover':'Reset your password'} %}
 {% block title %}{{ names[kind] }} | Lecturyzer{% endblock %}
-{% block body %}entry{% endblock %}{% block look %}{{ {'login':'hour=0;tilt=.7','signup':'hour=.62;tilt=.95','recover':'hour=.34;tilt=.4'}[kind] }};dist=15;offX=-.2;offY=.2{% endblock %}
+{% block body %}entry{% endblock %}
 {% block main %}
-<div class="entry-page"><div class="wrap">
-<p class="entry-line">{{ {"login":"Your lectures are where you left them","signup":"Bring a recording. Leave with a galaxy.","recover":"There’s always a way back"}[kind] }}</p>
-<div class="entry-form"><h1>{{ names[kind] }}</h1>
+<div class="entry-page slate"><div class="wrap">
+<p class="entry-line" data-chalk>{{ {"login":"Your boards are where you left them","signup":"There’s a seat for you at the front","recover":"There’s always a way back"}[kind] }}</p>
+<div class="entry-form sheet-of-paper"><h1>{{ names[kind] }}</h1>
 <form data-entry="{{ kind }}">
 {% if kind == 'signup' %}<div class="field"><label for="name">Name</label><input id="name" name="name" autocomplete="name" maxlength="80" required></div>{% endif %}
 <div class="field"><label for="email">Email</label><input id="email" name="email" type="email" autocomplete="username" required></div>

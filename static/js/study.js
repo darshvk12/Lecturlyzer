@@ -1,7 +1,7 @@
 // The study workspace: player, notes, transcript, cards, quiz, bookmarks and questions for one lecture.
 import { h, api, toast, clock, cap, plural, icon } from './lib.js';
 import { Player } from './player.js';
-import { TINTS } from './world.js';
+import { INKS, chalk } from './chalk.js';
 import { cardDeck } from './cards.js';
 
 export function study(root, lecture, { demo = false, prefs = {}, heading = null } = {}) {
@@ -35,7 +35,7 @@ export function study(root, lecture, { demo = false, prefs = {}, heading = null 
       lecture.stale ? h('div', { class: 'notice' }, h('p', {}, 'You’ve corrected the transcript since these notes were made.'),
         h('button', { class: 'btn main small', onclick: rebuild }, 'Update the notes')) : '',
       h('section', { class: 'abstract' }, h('h2', {}, 'In short'), n.overview.map(point)),
-      ...n.chapters.map((c, i) => h('section', { class: 'chapter', id: `chapter-${i}`, style: { '--tint': TINTS[i % TINTS.length] } },
+      ...n.chapters.map((c, i) => h('section', { class: 'chapter', id: `chapter-${i}`, style: { '--tint': INKS[i % INKS.length] } },
         h('header', {}, h('h2', {}, c.title), h('button', { class: 'src', onclick: () => player.play(c.start) }, `Play from ${clock(c.start)}`)),
         c.points.map(point))),
       h('p', { class: 'colophon' }, n.written_by === 'model'
@@ -87,7 +87,7 @@ export function study(root, lecture, { demo = false, prefs = {}, heading = null 
         span.append(rest);
         body.append(span, ' ');
       }
-      return h('section', { class: 'passage', style: { '--tint': TINTS[i % TINTS.length] } }, h('div', {}, h('button', { class: 'src', onclick: () => player.play(c.start) }, clock(c.start)), h('h3', {}, c.title)), body);
+      return h('section', { class: 'passage', style: { '--tint': INKS[i % INKS.length] } }, h('div', {}, h('button', { class: 'src', onclick: () => player.play(c.start) }, clock(c.start)), h('h3', {}, c.title)), body);
     }));
     found.textContent = q && !editing ? plural(pins.length, 'match', 'matches') : '';
     if (pin) { choose(null); player.pin(pins); }
@@ -234,9 +234,9 @@ export function study(root, lecture, { demo = false, prefs = {}, heading = null 
     player.pin(term ? term.at : []);
   }
   const rail = h('aside', { class: 'rail' },
-    h('section', {}, h('h2', {}, 'Ask this lecture'), h('form', { class: 'ask', onsubmit: e => { e.preventDefault(); ask(field.value); } }, field, send),
+    h('section', { class: 'slate' }, chalk(h('h2', {}, 'Ask this lecture')), h('form', { class: 'ask', onsubmit: e => { e.preventDefault(); ask(field.value); } }, field, send),
       h('div', { class: 'suggest' }, lecture.notes.questions.slice(0, 3).map(q => h('button', { class: 'link', onclick: () => ask(q) }, q))), thread),
-    terms.length ? h('section', {}, h('h2', {}, 'Index of terms'), h('p', { class: 'soft' }, 'Choose a term to join up every mention as a constellation.'), h('div', { class: 'terms' }, terms)) : null);
+    terms.length ? h('section', { class: 'sheet-of-paper' }, h('h2', {}, 'Index of terms'), h('p', { class: 'soft' }, 'Choose a term to mark every mention on the timeline. It’s ringed on the board as the lecture plays.'), h('div', { class: 'terms' }, terms)) : null);
 
   /* page */
   const TABS = [['notes', 'Notes', notesPanel], ['ask', 'Ask', null], ['transcript', 'Transcript', transcriptPanel], ['cards', 'Flashcards', cardsPanel], ['quiz', 'Quiz', quizPanel],
@@ -274,7 +274,7 @@ export function study(root, lecture, { demo = false, prefs = {}, heading = null 
   }
   let savedAt = lecture.position || 0;
   const keep = () => {
-    if (demo || Math.abs(player.at - savedAt) < 3 || player.drift) return;
+    if (demo || Math.abs(player.at - savedAt) < 3) return;
     savedAt = player.at;
     fetch(`/api${base}`, { method: 'PATCH', keepalive: true, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ position: Math.round(savedAt) }) }).catch(() => {});
   };
@@ -299,8 +299,7 @@ export function study(root, lecture, { demo = false, prefs = {}, heading = null 
     document.removeEventListener('keydown', keys);
   });
 
-  player.view.after(heading || h('header', { class: 'lecture-head' }, h('h1', {}, lecture.title)));
-  root.replaceChildren(player.el, noteForm, h('div', { class: 'study-sheet' }, layout));
+  root.replaceChildren(player.el, noteForm, h('div', { class: 'study-sheet' }, heading || h('header', { class: 'lecture-head' }, h('h1', {}, lecture.title)), layout));
   drawNotes(); drawTranscript(); drawBookmarks(); drawQuiz(); showBadge(); open('notes');
   return () => cleanups.forEach(fn => fn());
 }

@@ -1,38 +1,36 @@
 {% extends 'site/base.html' %}
-{% block title %}Lecturyzer: fly through your lectures{% endblock %}
+{% block title %}Lecturyzer: every lecture, still on the board{% endblock %}
 {% block body %}home{% endblock %}
 {% block main %}
-<section class="scene hero" data-look="hour=0;tilt=.46;dist=13.5;offX=.24;offY=.16;names=1"><div class="wrap">
-  <h1>Every lecture is a galaxy</h1>
-  <div class="hero-foot"><p>Lecturyzer turns a recording into stars you can fly through, with notes, flashcards and answers waiting where they were said. This one is a real four-minute lecture. Louder words burn brighter.</p>
-  <div class="row"><button class="btn main" id="fly" data-icon="sound">Fly in with sound</button><a class="btn line" href="{{ '/app/add' if g.user else '/signup' }}">{{ 'Add a lecture' if g.user else 'Create a free account' }}</a></div></div>
+<section class="seat"><h1 class="sr">Every lecture, still on the board</h1><div id="hall"></div>
+  <div class="handout sheet-of-paper"><p>Lecturyzer listens to a recording and writes it back onto the board, word by word, as it plays. Notes, flashcards and answers come with it.</p>
+  <div class="row"><button class="btn main" id="fly" data-icon="sound">Start the lecture</button><a class="btn line" href="{{ '/app/add' if g.user else '/signup' }}">{{ 'Add your own' if g.user else 'Create a free account' }}</a></div></div>
+</section>
+
+<section class="room notes-live"><div class="wrap"><div>
+  <h2>Every note knows where it came from</h2><p>Point at a line to ring it on the board. Press it to hear the lecturer say it.</p>
+  <div class="lines sheet-of-paper" data-points aria-live="polite"></div></div>
+  <figure class="framed"><canvas id="board" width="1536" height="768" aria-hidden="true"></canvas></figure>
 </div></section>
 
-<section class="scene reads" data-look="hour=.34;tilt=.95;dist=17;offX=.5;offY=0"><div class="wrap half"><div>
-  <h2>Every note knows where it came from</h2><p>Point at a line to light up its place in the lecture. Press it to fly there and hear it said.</p>
-  <div class="lines" data-points aria-live="polite"></div>
-</div></div></section>
-
-<section class="scene reads from-right" data-look="hour=.62;tilt=1.4;dist=21;offX=-.46;offY=0"><div class="wrap half right"><div>
-  <h2>Ask, and the answer lights up</h2><p>Answers come only from what was said. If the lecture didn’t cover it, you’re told so. This is live, so try to catch it out.</p>
+<section class="room question slate wide"><div class="wrap">
+  <div><h2 data-chalk>Ask, and hear the answer</h2><p>Answers come only from what was said. If the lecture didn’t cover it, you’re told so. This one is live, so try to catch it out.</p></div>
   <div class="asking" data-ask></div>
-</div></div></section>
+</div></section>
 
-<section class="scene memory" data-look="hour=0;tilt=.62;dist=15;offX=0;offY=.34"><div class="wrap">
-  <h2>What you don’t revisit goes dark</h2>
-  <div class="dial"><output id="day-text" for="days"></output><input type="range" id="days" min="0" max="30" value="0" aria-label="Days since the lecture">
+<section class="room memory"><div class="wrap">
+  <div><div class="framed"><canvas id="fading" aria-hidden="true"></canvas></div><div class="ledge"><input type="range" id="days" min="0" max="30" value="0" aria-label="Days since the lecture"></div></div>
+  <div><h2>What you don’t revisit gets wiped</h2>
+  <div class="dial"><output id="day-text" for="days"></output>
   <div class="row"><button class="btn line small" data-review="no">Never review</button><button class="btn line small" data-review="yes">Review when Lecturyzer asks</button></div>
-  <small>An illustration of the forgetting curve. In the app, a lecture dims while its flashcards are waiting for you.</small></div>
+  <small>Push the eraser to move through the month. It follows the textbook forgetting curve. In the app, a lecture’s board fades while its flashcards are waiting for you.</small></div></div>
 </div></section>
 
-<section class="scene reads chapters" data-look="hour=.8;tilt=.6;dist=24;offX=.5;offY=.5"><div class="wrap">
-  <h2>Each chapter has its own colour</h2><p>Lecturyzer hears where the topic changes and splits the lecture there. The colour follows that chapter through the notes, the transcript and the timeline.</p>
-  <div class="arcs">{% for title, at, range, spin, tint in [('Forgetting curve and Ebbinghaus','0:00','0,53.8',5.2,'#ffb57d'),('Trace and memory','0:53','53.8,120',1.2,'#7fdcea'),('Rereading and interleaving','2:00','120,199.4',3.6,'#ff8585'),('Recall','3:19','199.4,231.7',1.5,'#ffe2a0')] %}<a href="/demo?t={{ range.split(',')[0] }}" style="--tint:{{ tint }}"><canvas data-cover="range={{ range }};spin={{ spin }};tilt=1.2;dist=17;gas=.18;hour={{ [0,0.34,0.62,0.8][loop.index0] }};offY=.2" aria-hidden="true"></canvas><strong>{{ title }}</strong><span>Starts at {{ at }}</span></a>{% endfor %}</div>
+<section class="room chapters"><div class="wrap">
+  <h2>A clean board for every chapter</h2><p>Lecturyzer hears where the topic changes and starts a new board there. Each chapter keeps its own chalk colour in the notes, the transcript and the timeline.</p>
+  <div class="arcs">{% for title, at, start in [('Forgetting curve and Ebbinghaus','0:00','0'),('Trace and memory','0:53','53.8'),('Rereading and interleaving','2:00','120'),('Recall','3:19','199.4')] %}<a href="/demo?t={{ start }}"><span class="framed"><canvas data-chapter aria-hidden="true"></canvas></span>{{ title }} <span>starts at {{ at }}</span></a>{% endfor %}</div>
 </div></section>
 
-<section class="scene last" data-look="hour=1;tilt=.1;dist=13;offX=0;offY=.2;gas=.7"><div class="wrap">
-  <h2>Bring the lecture you understood least</h2><p>{{ 'It’s free. This is a small demo copy, so keep to short recordings.' if hosted else 'It’s free, and your recordings stay on the machine that runs Lecturyzer.' }}</p>
-  <div class="row"><a class="btn main" href="{{ '/app/add' if g.user else '/signup' }}">{{ 'Add a lecture' if g.user else 'Create your account' }}</a><a class="btn line" href="/demo">Explore the demo</a></div>
-</div></section>
+{% set close_title = 'Bring the lecture you understood least' %}{% set close_text = 'It’s free. This is a small demo copy, so keep to short recordings.' if hosted else 'It’s free, and your recordings stay on the machine that runs Lecturyzer.' %}{% include 'site/_close.html' %}
 <div class="hud" id="hud" hidden><button class="playbtn" id="hud-play" aria-label="Pause"></button><span id="hud-time">0:00</span><a class="link" href="/demo">Open this lecture</a></div>
 {% endblock %}

@@ -1,9 +1,8 @@
 {% extends 'site/base.html' %}
 {% block title %}Privacy | Lecturyzer{% endblock %}
-{% block look %}hour=1;tilt=.45;dist=19;offX=.32;offY=.25{% endblock %}
 {% block main %}
-<header class="vista"><h1>Privacy</h1><p class="lede">{% if hosted %}This is a small public copy of Lecturyzer, made to show the project. Don’t upload anything confidential.{% else %}Lecturyzer keeps your recordings on the machine it runs on. This page covers what’s stored and the few cases where something can leave.{% endif %}</p></header>
-<div class="sheet"><div class="wrap prose">
+<header class="vista slate"><h1 data-chalk>Privacy</h1><p class="lede">{% if hosted %}This is a small public copy of Lecturyzer, made to show the project. Don’t upload anything confidential.{% else %}Lecturyzer keeps your recordings on the machine it runs on. This page covers what’s stored and the few cases where something can leave.{% endif %}</p></header>
+<div class="sheet"><div class="wrap prose sheet-of-paper">
 <h2>What’s stored</h2><p>Your name, email, and scrambled (hashed) versions of your password and recovery code. Your recordings, transcripts, notes, courses, exam dates and flashcard history. Nothing else is collected. There are no analytics, trackers or adverts.</p>
 <h2>Who can see it</h2><p>Other accounts can’t see your lectures. {% if hosted %}The person who runs this copy can reach what’s stored, and so can the companies it’s stored with.{% else %}Whoever runs the server can reach the files on it. If that’s you, nobody else is involved. If someone else hosts it, you’re trusting them as you would any host.{% endif %}</p>
 <h2>Cookies</h2><p>One cookie, which keeps you logged in for up to 30 days. It’s only set when you log in.</p>
