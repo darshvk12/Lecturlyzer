@@ -13,7 +13,7 @@ import app as server
 from datetime import date, timedelta
 
 from routes import account, lectures
-from utils import llm, planner, question_answer, summarizer, text, transcription, youtube_recommend
+from utils import llm, pipeline, planner, question_answer, summarizer, text, transcription, youtube_recommend
 from utils.pipeline import Worker
 from utils.store import Store
 
@@ -238,6 +238,60 @@ def test_words_without_model_timing_stay_inside_speech():
     timed = transcription.words_from_text("one two three four five six", [(0, 2), (10, 12)])
     assert [w for w, _ in timed] == "one two three four five six".split()
     assert all(t <= 2 or 10 <= t <= 12 for _, t in timed)
+
+
+def polish(worker):
+    while worker.later:
+        worker._polish()
+
+
+def test_notes_open_before_the_search_vectors_are_finished(client, ready):
+    lecture_id, path = ready["id"], client.store.cache_path(ready["id"], "npy")
+    assert client.worker.later and not os.path.exists(path)
+    ask = lambda: client.post(f"/api/lectures/{lecture_id}/ask", json={"question": "What is rubisco?"}).get_json()["answer"]
+    assert "enzyme" in ask()
+    polish(client.worker)
+    assert "enzyme" in ask()
+    sentences = text.split_sentences(words())
+    early, semantic = question_answer._vectors(lecture_id, sentences)
+    question_answer.forget(lecture_id)
+    fresh, _ = question_answer._vectors(lecture_id, sentences)
+    assert np.allclose(early, fresh, atol=1e-5)
+    assert os.path.exists(path) == semantic
+
+
+@pytest.mark.parametrize("steps", [0, 1, 2])
+def test_a_correction_or_delete_stops_the_old_search_vectors(client, ready, steps):
+    for _ in range(steps):
+        if client.worker.later:
+            client.worker._polish()
+    path = client.store.cache_path(ready["id"], "npy")
+    pipeline.correct_sentence(client.store, ready["id"], 0, "Something else entirely.")
+    polish(client.worker)
+    assert not os.path.exists(path)
+    client.worker.run(client.store.get(ready["id"]))
+    client.store.delete(ready["id"])
+    polish(client.worker)
+    assert not os.path.exists(path)
+
+
+def test_a_new_lecture_goes_before_polishing(client, ready, monkeypatch):
+    order, worker = [], client.worker
+
+    class Done(BaseException):
+        pass
+
+    def polish_one():
+        order.append("polish")
+        raise Done
+    queue = [{"id": "next"}]
+    monkeypatch.setattr(client.store, "next_queued", lambda: queue.pop() if queue else None)
+    monkeypatch.setattr(worker, "run", lambda lecture: order.append(lecture["id"]))
+    monkeypatch.setattr(worker, "_polish", polish_one)
+    worker.wake.set()
+    with pytest.raises(Done):
+        worker._loop()
+    assert order == ["next", "polish"]
 
 
 def test_very_short_and_long_transcripts():

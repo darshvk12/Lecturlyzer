@@ -19,13 +19,48 @@ def forget(lecture_id):
     _cache.pop(lecture_id, None)
 
 
-def save_vectors(path, lecture_id, sentences):
-    """Keep sentence vectors on disk so searching every lecture stays quick after a restart."""
-    forget(lecture_id)
-    vectors, semantic = _vectors(lecture_id, sentences)
+def _windows(sentences):
+    """Each sentence together with its neighbours, so "it" and "this" keep their meaning."""
+    return [" ".join(s["text"] for s in sentences[max(0, i - 1):i + 2]) for i in range(len(sentences))]
+
+
+def refine(path, lecture_id, sentences, alone, semantic):
+    """Make a lecture searchable at once, then better. A generator: each step is a little work, so it can be paused.
+
+    Reading every sentence with its neighbours is slow on a small server. Until that is done, a neighbour's own
+    vector stands in for it. The finished vectors are saved to disk so searching stays quick after a restart.
+    Yields None while there is more to do, then the finished entry once the file is written. It stops early if the
+    lecture is forgotten or read again in the meantime.
+    """
+    count = len(sentences)
+    near = np.array([alone[max(0, i - 1):i + 2].mean(0) for i in range(count)])
+    near /= np.maximum(np.linalg.norm(near, axis=1, keepdims=True), 1e-9)
+    entry = _remember(lecture_id, (count, 0.6 * alone + 0.4 * near, semantic))
+    windows, around = _windows(sentences), []
+    for i in range(0, count, 8):
+        yield None
+        if _cache.get(lecture_id) is not entry:
+            return
+        around.append(embed(windows[i:i + 8])[0])
+    if _cache.get(lecture_id) is not entry:
+        return
+    entry = _remember(lecture_id, (count, 0.6 * alone + 0.4 * np.vstack(around), semantic))
     if semantic:
         with open(path, "wb") as f:
-            np.save(f, vectors.astype(np.float16))
+            np.save(f, entry[1].astype(np.float16))
+        yield entry
+
+
+def still_holds(lecture_id, entry):
+    return _cache.get(lecture_id) is entry
+
+
+def _remember(lecture_id, entry):
+    _cache[lecture_id] = entry
+    _cache.move_to_end(lecture_id)
+    while len(_cache) > 40:
+        _cache.popitem(last=False)
+    return entry
 
 
 def _vectors(lecture_id, sentences, path=None):
@@ -35,14 +70,11 @@ def _vectors(lecture_id, sentences, path=None):
         if len(saved) == len(sentences) and embed(["ready"])[1]:
             hit = _cache[lecture_id] = (len(sentences), saved, True)
     if not hit or hit[0] != len(sentences):
-        # Each sentence is matched together with its neighbours, so "it" and "this" keep their meaning.
-        windows = [" ".join(s["text"] for s in sentences[max(0, i - 1):i + 2]) for i in range(len(sentences))]
         alone, semantic = embed([s["text"] for s in sentences])
-        around, _ = embed(windows)
-        hit = _cache[lecture_id] = (len(sentences), 0.6 * alone + 0.4 * around, semantic)
-        while len(_cache) > 40:
-            _cache.popitem(last=False)
-    _cache.move_to_end(lecture_id)
+        around, _ = embed(_windows(sentences))
+        hit = _remember(lecture_id, (len(sentences), 0.6 * alone + 0.4 * around, semantic))
+    if lecture_id in _cache:
+        _cache.move_to_end(lecture_id)
     return hit[1], hit[2]
 
 

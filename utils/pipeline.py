@@ -1,11 +1,13 @@
 """One background worker takes lectures from upload to notes, and picks up where it left off."""
 import os
 import threading
+import time
 import traceback
+from collections import deque
 
 from utils import hosted, llm, question_answer, transcription
 from utils.summarizer import make_notes
-from utils.text import split_sentences
+from utils.text import embed, split_sentences
 
 
 class Deleted(Exception):
@@ -17,6 +19,7 @@ class Worker:
         self.store = store
         self.wake = threading.Event()
         self.current = None
+        self.later = deque()  # finished lectures whose search vectors can still be improved
 
     def start(self):
         self.store.requeue_interrupted()
@@ -24,6 +27,9 @@ class Worker:
 
     def _loop(self):
         while True:
+            if self.later and not self.wake.is_set():
+                self._polish()
+                continue
             self.wake.clear()
             try:
                 lecture = self.store.next_queued()
@@ -32,7 +38,8 @@ class Worker:
                 lecture = None
             if lecture:
                 self.run(lecture)
-            else:
+                self.wake.set()  # look for another lecture before polishing this one
+            elif not self.later:
                 # Asking a hosted database every few seconds would keep it from ever sleeping.
                 self.wake.wait(timeout=600 if self.store.pool else 5)
 
@@ -102,13 +109,32 @@ class Worker:
         if sum(len(s["words"]) for s in sentences) < 5:
             raise transcription.AudioError("No speech was found in this recording. Check that the lecturer can be heard.")
         self._set(lecture_id, status="analyzing", progress=1)
-        notes = make_notes(sentences)
+        alone, semantic = embed([s["text"] for s in sentences])
+        notes = make_notes(sentences, alone)
         if llm.enabled():
             notes = llm.rewrite_notes(notes, sentences)
         vectors = self.store.cache_path(lecture_id, "npy")
-        question_answer.save_vectors(vectors, lecture_id, sentences)
-        self.store.keep(lecture_id, "npy", vectors)
+        steps = question_answer.refine(vectors, lecture_id, sentences, alone, semantic)
+        next(steps)
         self._set(lecture_id, status="ready", notes=notes, stale=0)
+        self.later.append((lecture_id, vectors, steps))
+
+    def _polish(self):
+        """One small step of the work that doesn't have to hold up the notes."""
+        lecture_id, path, steps = self.later[0]
+        try:
+            saved = next(steps, False)
+            if saved is None:
+                time.sleep(0.01)  # let a waiting question use the model
+                return
+            if saved:
+                self.store.keep(lecture_id, "npy", path)
+                if not question_answer.still_holds(lecture_id, saved) or not self.store.get(lecture_id):
+                    remove_file(path)  # corrected or deleted meanwhile
+                    self.store.forget_file(lecture_id, "npy")
+        except Exception:  # the notes are fine, and the vectors are made when they are next needed
+            traceback.print_exc()
+        self.later.popleft()
 
 
 def sentences_of(store, lecture_id):

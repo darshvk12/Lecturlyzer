@@ -258,8 +258,9 @@ def suggest_questions(definitions, terms):
     return list(dict.fromkeys(asks))[:5]
 
 
-def make_notes(sentences):
-    vectors, _ = embed([s["text"] for s in sentences])
+def make_notes(sentences, vectors=None):
+    if vectors is None:
+        vectors, _ = embed([s["text"] for s in sentences])
     terms = key_terms(sentences)
     scores = rank_sentences(sentences, vectors, terms)
     bounds, used, chapters = split_chapters(sentences, vectors), set(), []
